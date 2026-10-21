@@ -1,4 +1,6 @@
 mod app;
+mod fonts;
+mod ime;
 mod settings;
 mod shortcut;
 
@@ -12,6 +14,13 @@ use std::{
 use winit::event::{Event, WindowEvent};
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--font-license")
+    {
+        print!("{}", fonts::LICENSE);
+        return Ok(());
+    }
     let mut app = app::TodoApp::load()?;
     let mut event_loop_builder = winit::event_loop::EventLoop::<u32>::with_user_event();
     // The global-hotkey backend uses X11. Use the same window system when it is
@@ -51,15 +60,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut platform = WinitPlatform::new(&mut imgui);
     platform.attach_window(imgui.io_mut(), &window, HiDpiMode::Default);
     let scale = platform.hidpi_factor() as f32;
-    imgui
-        .fonts()
-        .add_font(&[imgui::FontSource::DefaultFontData {
-            config: Some(imgui::FontConfig {
-                size_pixels: 16.0 * scale,
-                ..Default::default()
-            }),
-        }]);
-    imgui.io_mut().font_global_scale = 1.0 / scale;
+    fonts::configure(&mut imgui, scale);
+    let mut input_method = ime::InputMethod::install(imgui.io_mut());
 
     let mut renderer = imgui_glium_renderer::Renderer::new(&mut imgui, &display)?;
     let mut last_frame = Instant::now();
@@ -68,7 +70,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Keep this small demo's window and renderer setup together.
     #[allow(deprecated)]
     event_loop.run(move |event, target| {
-        platform.handle_event(imgui.io_mut(), &window, &event);
+        let forward = match &event {
+            Event::WindowEvent { event, .. } => input_method.handle_event(event, imgui.io_mut()),
+            _ => true,
+        };
+        if forward {
+            platform.handle_event(imgui.io_mut(), &window, &event);
+        }
         match event {
             Event::UserEvent(id) => {
                 if shortcuts
@@ -109,6 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                     let ui = imgui.frame();
                     app.draw(ui);
+                    input_method.draw_preedit(ui);
                     if let Some(text) = app.take_shortcut_request() {
                         let result = match &mut shortcuts {
                             Ok(shortcuts) => shortcuts.apply(&text),
@@ -124,6 +133,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         eprintln!("Could not render the window: {error}");
                         target.exit();
                     }
+                    input_method.update_window(&window, imgui.io());
                     if let Err(error) = frame.finish() {
                         eprintln!("Could not present the window: {error}");
                         target.exit();

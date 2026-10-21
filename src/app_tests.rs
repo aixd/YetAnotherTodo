@@ -127,7 +127,25 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
     context.set_ini_filename(None);
     context.io_mut().display_size = [480.0, 560.0];
     context.io_mut().delta_time = 1.0 / 60.0;
+    let font_id = crate::fonts::configure(&mut context, 1.0);
+    let mut input_method = crate::ime::InputMethod::install(context.io_mut());
     context.fonts().build_rgba32_texture();
+    // Check actual glyphs rather than ImGui's fallback question mark.
+    {
+        use imgui::internal::RawCast;
+        let atlas = context.fonts();
+        let font = atlas.get_font(font_id).unwrap();
+        for ch in "中文学习買菜，。".chars() {
+            // SAFETY: the font belongs to the built atlas and remains alive.
+            let glyph = unsafe {
+                imgui::sys::ImFont_FindGlyphNoFallback(
+                    std::ptr::from_ref(font.raw()).cast_mut(),
+                    ch as _,
+                )
+            };
+            assert!(!glyph.is_null(), "missing Chinese glyph: {ch}");
+        }
+    }
 
     for state in 0..3 {
         if state == 1 {
@@ -162,6 +180,54 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
         "typing did not reach the task input"
     );
     assert_eq!(app.tasks.len(), 1);
+
+    // Feed native IME events into the real focused task input. Pinyin/preedit
+    // must not enter the draft, and candidate confirmation must not add a task.
+    use glium::winit::{
+        event::{ElementState, Ime},
+        keyboard::{Key, NamedKey},
+    };
+    let enter = Key::Named(NamedKey::Enter);
+    let before = app.draft.clone();
+    input_method.handle_ime(&Ime::Enabled, context.io_mut());
+    input_method.handle_ime(
+        &Ime::Preedit("zhong wen".into(), Some((9, 9))),
+        context.io_mut(),
+    );
+    assert!(!input_method.forward_key(&enter, ElementState::Pressed));
+    let ui = context.frame();
+    app.draw(ui);
+    input_method.draw_preedit(ui);
+    context.render();
+    input_method.finish_frame();
+    assert_eq!(app.draft, before);
+    assert_eq!(app.tasks.len(), 1);
+
+    input_method.handle_ime(&Ime::Preedit(String::new(), None), context.io_mut());
+    input_method.handle_ime(&Ime::Commit("中文学习，買菜。".into()), context.io_mut());
+    input_method.handle_ime(&Ime::Disabled, context.io_mut());
+    assert!(!input_method.forward_key(&enter, ElementState::Pressed));
+    for _ in 0..3 {
+        app.draw(context.frame());
+        context.render();
+        input_method.finish_frame();
+    }
+    assert_eq!(app.draft, format!("{before}中文学习，買菜。"));
+    assert_eq!(app.tasks.len(), 1);
+    // Repeated Enter from the confirmation key remains consumed until key-up.
+    assert!(!input_method.forward_key(&enter, ElementState::Pressed));
+    assert!(input_method.forward_key(&enter, ElementState::Released));
+    assert!(input_method.forward_key(&enter, ElementState::Pressed));
+    context.io_mut().add_key_event(imgui::Key::Enter, true);
+    for _ in 0..3 {
+        app.draw(context.frame());
+        context.render();
+    }
+    assert_eq!(app.tasks.len(), 2);
+    assert_eq!(app.tasks[1].title, format!("{before}中文学习，買菜。"));
+    assert!(app.draft.is_empty());
+    let reloaded = TodoApp::load_from(directory.task_path()).unwrap();
+    assert_eq!(reloaded.tasks[1].title, app.tasks[1].title);
 }
 
 #[test]

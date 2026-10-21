@@ -17,6 +17,21 @@ The JSON task file lives in the OS application data directory:
 | macOS | `~/Library/Application Support/rust-todo-demo/tasks.json` |
 | Linux | `$XDG_DATA_HOME/rust-todo-demo/tasks.json` (defaults to `~/.local/share/`) |
 
+## Chinese input
+
+Focus the new-task field, switch to your OS's Chinese input method (for example
+Microsoft Pinyin on Windows), and type normally. Select/confirm a candidate to
+insert Chinese text. Press Enter again or click Add to create the task.
+Composition text appears near the caret, where the native IME candidate window
+is also positioned. Chinese titles save and reload normally.
+
+Noto Sans SC is embedded in each executable, so Chinese rendering works without
+installed Chinese fonts, adjacent font files, or runtime downloads. The source
+contains the permanent font asset and its SIL Open Font License in
+[`assets/fonts`](assets/fonts/README.md). Run `todo-demo --font-license`
+(`todo-demo.exe --font-license` on Windows) to view the embedded license.
+Text composition uses the input method configured in the operating system.
+
 ## Global add-todo shortcut
 
 The **Settings** pane sits beside the task list. Enter a combination such as
@@ -79,15 +94,17 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 16 tests use temporary directories and do not touch your saved tasks or
+The 19 tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
-window.
+window. They also verify Chinese glyph coverage, IME composition/confirmation,
+Chinese text entry and persistence, cancellation, and composition key handling.
 
 Builds and tests have been checked on Linux, and the Windows x64 release has been
 cross-compiled. The user confirmed that the initial Windows demo launches.
-Interactive checks of the new global shortcut on Windows/macOS are still pending.
+Interactive checks of the global shortcut and Chinese IME on Windows/macOS are
+still pending.
 
 Feature requests and their status are recorded in [FEATURES.md](FEATURES.md).
 Project decisions and completion notes are recorded in [MEMORY.md](MEMORY.md).

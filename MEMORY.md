@@ -14,6 +14,51 @@
 - Use Git version control and Conventional Commits. The user installed Git.
 - Record every feature request in `FEATURES.md`, including its requirements and
   implementation status.
+- Keep builds portable between users' machines. Chinese support must not rely
+  on the build machine's installed fonts or temporary dependency changes.
+
+## Chinese task input
+
+- The user requested Chinese input in the task entry field and authorized full
+  implementation. Support simplified/traditional Chinese glyphs, native IME
+  composition and candidate positioning, and existing UTF-8 task persistence.
+- Keep Cargo dependencies unchanged. An initial system-font approach was
+  replaced after the user clarified portability: embed unmodified Noto Sans SC
+  Regular 2.004 and its SIL OFL 1.1 license in every executable. The permanent
+  asset, provenance and SHA-256 are in `assets/fonts`; commit them with source.
+- No installed fonts, adjacent font resources, or runtime downloads are required.
+  Composition uses the OS's configured input method; the app does not ship an IME.
+- Bridge winit IME events explicitly because imgui-winit-support 0.13 handles
+  normal keyboard text but ignores IME. Commit confirmed characters only once;
+  preedit stays separate from the task draft and is drawn near the caret.
+- Use ImGui's platform IME callback to copy caret coordinates on the UI thread.
+  Update winit's cursor area in logical pixels, so OS scaling is applied once.
+  Enable IME for focused text fields and clear preedit when focus is lost.
+- Guard composition editing keys and confirmation Enter, including repeats,
+  until release. Enter/Add after confirmation keeps the existing submit behavior.
+- Embed a readable license exposed via `--font-license`, usable before opening
+  the window or accessing user data. No extra settings or task features added.
+
+## Chinese input validation
+
+- `cargo test --offline --locked`: all 19 tests pass. The headless ImGui test
+  loads the embedded font and verifies non-fallback simplified/traditional
+  Chinese glyphs and punctuation, then feeds preedit/commit events into the real
+  focused task input. Candidate-confirmation Enter leaves the draft unsubmitted;
+  a new Enter creates and persists the Chinese title. Additional unit tests
+  cover editing keys, held confirmation Enter, cancellation and focus reset.
+- `cargo clippy --offline --locked --all-targets -- -D warnings`,
+  `cargo fmt --check`, and `git diff --check`: pass.
+- Native Linux and Windows x64 release builds pass. Windows release unit tests
+  cross-compile successfully with `--no-run`; they were not executed on Windows.
+- The native `--font-license` output exactly matches the checked-in license,
+  when run from `/tmp` without opening a GUI or accessing task data.
+- Windows PE architecture is x86-64; imports contain only Windows system DLLs.
+  Release size is about 14 MB with the font and license embedded. No changes to
+  `Cargo.toml` or `Cargo.lock`, and no new system packages were installed.
+- Native Windows/macOS IME candidate selection/positioning and keyboard input
+  still need interaction checks on those OSes; headless tests do not prove those
+  native interactions. No desktop GUI was launched for this change.
 
 ## Settings pane and global shortcut
 
@@ -58,8 +103,8 @@
 - Project directory: `/home/sorick/dev/playground/todo`.
 - Use `imgui` 0.12 with the compatible `imgui-winit-support` and
   `imgui-glium-renderer` 0.13, plus Glium 0.35 for native OpenGL rendering.
-- Keep the feature set to the requested todo actions, local saving, and the
-  settings pane with its one global-shortcut setting.
+- Keep the feature set to the requested todo actions, local saving, Chinese
+  input, and the settings pane with its one global-shortcut setting.
 - Use the OS local application data directory, without a server or account.
 - Write a temporary file before replacing the task file. Report save failures
   in the window with a retry button. Refuse to overwrite invalid existing JSON.
@@ -95,12 +140,12 @@
   target is installed.
 - `cargo build --release --offline --locked --target x86_64-pc-windows-gnu`
   succeeds.
-- Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 6.0 MB,
-  rebuilt with the settings feature).
+- Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 14 MB,
+  rebuilt with Chinese input and its embedded font).
 - Verified the PE executable is x86-64 using MinGW's `objdump`.
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
-- SHA-256: `f3452289ef565ddf134818ea81e50b4b526c328ab7c20f3ef9a1882118b4ddd7`.
+- SHA-256: `fe212b716bce5fb9a3a9831e9ee517ee78ed81d38f133a227089dbde4ccb06f8`.
 - The user reports that the delivered app launches successfully. Agent-side
   Windows execution has not been tested; no Wine is installed.
 

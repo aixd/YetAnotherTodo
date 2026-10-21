@@ -14,6 +14,8 @@ Keep it updated when new features are requested or implemented.
 | Brief demo with a small feature set | Ongoing constraint |
 | Settings pane alongside the task list pane | Implemented |
 | Configurable global shortcut to focus new-task input | Implemented; native Windows/macOS interaction checks pending |
+| Chinese text input in the new-task field | Implemented; native IME interaction checks pending |
+| Portable releases with Chinese font included | Implemented; font embedded in each executable |
 
 ## Existing demo behavior
 
@@ -64,6 +66,26 @@ When necessary, activate the todo window so the user can type into that input.
 - Sixteen unit tests pass, including real ImGui input focus and typing, settings
   persistence, and safe shortcut replacement using a fake OS registrar.
 - Native Windows/macOS interaction checks of the new shortcut are pending.
+
+## Implemented: Chinese task input
+
+The user requested Chinese input in the task entry field, and clarified that
+the app must remain portable across machines rather than depend on the build
+machine's installed fonts or temporary dependency changes.
+
+- Render Chinese titles in both the input and task list with bundled Noto Sans
+  SC. The font and its license are compiled into every executable; users do not
+  need to install a font or download app resources at runtime.
+- Use the operating system's Chinese input method (for example Microsoft Pinyin)
+  to compose text, show preedit text, and position its candidate window at the
+  input caret, including on displays with scaling.
+- Insert confirmed text once. Enter used to confirm a candidate does not also
+  submit the task; a subsequent Enter or Add creates it.
+- Preserve Chinese titles through saving and reopening the app.
+- Keep the Rust and Dear ImGui architecture. No Cargo dependencies were changed.
+- Unit coverage includes actual Chinese glyphs, IME commits into the focused
+  task input, composition key handling, cancellation, and Chinese persistence.
+- Native Windows/macOS Chinese IME interaction still needs checking on those OSes.
 
 ## Development requirements
 
