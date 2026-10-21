@@ -1,12 +1,33 @@
 use crate::settings::Settings;
 use imgui::{Condition, Ui};
 use serde::{Deserialize, Serialize};
-use std::{error::Error, fs, io, path::PathBuf};
+use std::{
+    error::Error,
+    fs, io,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 #[derive(Deserialize, Serialize)]
 struct Task {
     title: String,
     done: bool,
+    #[serde(skip)]
+    id: usize,
+    #[serde(skip)]
+    removal: Option<(Instant, Duration)>,
+}
+
+impl Task {
+    fn set_done(&mut self, done: bool, now: Instant, delay: Duration) {
+        self.done = done;
+        self.removal = done.then_some((now, delay));
+    }
+
+    fn remaining(&self, now: Instant) -> Option<Duration> {
+        self.removal
+            .map(|(started, delay)| delay.saturating_sub(now.saturating_duration_since(started)))
+    }
 }
 
 pub struct TodoApp {
@@ -20,6 +41,9 @@ pub struct TodoApp {
     shortcut_error: Option<String>,
     shortcut_registered: bool,
     focus_new_task: bool,
+    next_task_id: usize,
+    completion_delay_draft: String,
+    completion_delay_error: Option<String>,
 }
 
 impl TodoApp {
@@ -32,15 +56,24 @@ impl TodoApp {
     }
 
     fn load_from(path: PathBuf) -> Result<Self, Box<dyn Error>> {
-        let tasks = match fs::read(&path) {
+        let mut tasks: Vec<Task> = match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map_err(|error| format!("Could not read {}: {error}", path.display()))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(error.into()),
         };
+        // Completed rows from older versions follow the new removal policy.
+        let previous_count = tasks.len();
+        tasks.retain(|task| !task.done);
+        let migrated = tasks.len() != previous_count;
+        for (id, task) in tasks.iter_mut().enumerate() {
+            task.id = id;
+        }
+        let next_task_id = tasks.len();
         let settings = Settings::load(&path.with_file_name("settings.json"))?;
         let shortcut_draft = settings.add_todo_shortcut.clone();
-        Ok(Self {
+        let completion_delay_draft = settings.completion_delay_secs.to_string();
+        let mut app = Self {
             tasks,
             draft: String::new(),
             path,
@@ -51,13 +84,23 @@ impl TodoApp {
             shortcut_error: None,
             shortcut_registered: false,
             focus_new_task: false,
-        })
+            next_task_id,
+            completion_delay_draft,
+            completion_delay_error: None,
+        };
+        if migrated {
+            app.persist_tasks();
+        }
+        Ok(app)
     }
 
     fn save(&self) -> Result<(), Box<dyn Error>> {
         fs::create_dir_all(self.path.parent().ok_or("Invalid task file path")?)?;
         let temporary = self.path.with_extension("json.tmp");
-        fs::write(&temporary, serde_json::to_vec_pretty(&self.tasks)?)?;
+        // The countdown is an in-memory undo opportunity. Checked tasks must
+        // already be absent from storage, even if the app closes mid-countdown.
+        let active: Vec<_> = self.tasks.iter().filter(|task| !task.done).collect();
+        fs::write(&temporary, serde_json::to_vec_pretty(&active)?)?;
         fs::rename(temporary, &self.path)?;
         Ok(())
     }
@@ -70,9 +113,63 @@ impl TodoApp {
         self.tasks.push(Task {
             title: title.to_owned(),
             done: false,
+            id: self.next_task_id,
+            removal: None,
         });
+        self.next_task_id += 1;
         self.draft.clear();
         true
+    }
+
+    fn persist_tasks(&mut self) {
+        self.save_error = self.save().err().map(|error| error.to_string());
+    }
+
+    fn set_task_done(&mut self, index: usize, done: bool, now: Instant) {
+        self.tasks[index].set_done(
+            done,
+            now,
+            Duration::from_secs(self.settings.completion_delay_secs.into()),
+        );
+        // Unchecking restores the task to JSON in its original list position.
+        self.persist_tasks();
+    }
+
+    pub fn tick(&mut self, now: Instant) {
+        // Preserve the user's chance to undo/retry when storage is unavailable.
+        if self.save_error.is_none() {
+            self.tasks.retain(|task| {
+                !task.done || task.remaining(now).is_none_or(|left| !left.is_zero())
+            });
+        }
+    }
+
+    fn apply_completion_delay(&mut self) {
+        let seconds = match self.completion_delay_draft.trim().parse::<u32>() {
+            Ok(seconds) if seconds > 0 => seconds,
+            _ => {
+                self.completion_delay_error =
+                    Some("Enter a whole number of seconds, at least 1.".into());
+                return;
+            }
+        };
+        let previous = self.settings.completion_delay_secs;
+        self.settings.completion_delay_secs = seconds;
+        self.completion_delay_error = match self
+            .settings
+            .save(&self.path.with_file_name("settings.json"))
+        {
+            Ok(()) => {
+                self.completion_delay_draft = seconds.to_string();
+                None
+            }
+            Err(error) => {
+                self.settings.completion_delay_secs = previous;
+                Some(format!(
+                    "Could not save delay: {error}. Click Save delay to retry."
+                ))
+            }
+        };
     }
 
     pub fn shortcut(&self) -> &str {
@@ -152,6 +249,25 @@ impl TodoApp {
             let _color = ui.push_style_color(imgui::StyleColor::Text, [0.75, 0.15, 0.15, 1.0]);
             ui.text_wrapped(error);
         }
+        ui.spacing();
+        ui.separator();
+        ui.text_wrapped("Remove completed tasks after (seconds)");
+        ui.set_next_item_width(-1.0);
+        let enter = ui
+            .input_text("##completion-delay", &mut self.completion_delay_draft)
+            .enter_returns_true(true)
+            .build();
+        if ui.button("Save delay") || enter {
+            self.apply_completion_delay();
+        }
+        ui.text_wrapped(format!(
+            "Current: {} seconds. Applies when a task is checked.",
+            self.settings.completion_delay_secs
+        ));
+        if let Some(error) = &self.completion_delay_error {
+            ui.text_colored([0.75, 0.15, 0.15, 1.0], "Could not apply delay");
+            ui.text_wrapped(error);
+        }
     }
 
     fn draw_tasks(&mut self, ui: &Ui, focus: bool) {
@@ -186,17 +302,17 @@ impl TodoApp {
             changed |= ui.button("Retry save");
         }
 
+        let now = Instant::now();
+        let mut toggled = None;
         ui.child_window("tasks").size([0.0, 0.0]).build(|| {
             if self.tasks.is_empty() {
                 ui.text_disabled("No tasks yet. Add your first one above.");
             }
-            let mut remove = None;
-            for (index, task) in self.tasks.iter_mut().enumerate() {
-                let _id = ui.push_id_usize(index);
-                changed |= ui.checkbox("##done", &mut task.done);
-                ui.same_line();
-                if ui.small_button("Delete") {
-                    remove = Some(index);
+            for (index, task) in self.tasks.iter().enumerate() {
+                let _id = ui.push_id_usize(task.id);
+                let mut done = task.done;
+                if ui.checkbox("##done", &mut done) {
+                    toggled = Some((index, done));
                 }
                 ui.same_line();
                 let color = if task.done {
@@ -206,15 +322,23 @@ impl TodoApp {
                 };
                 let _color = ui.push_style_color(imgui::StyleColor::Text, color);
                 ui.text_wrapped(&task.title);
-            }
-            if let Some(index) = remove {
-                self.tasks.remove(index);
-                changed = true;
+                if let Some(left) = task.remaining(now) {
+                    if self.save_error.is_some() {
+                        ui.text_wrapped("Waiting for save; uncheck to keep.");
+                    } else {
+                        ui.text_wrapped(format!(
+                            "Removing in {}s; uncheck to keep.",
+                            left.as_secs_f64().ceil() as u64
+                        ));
+                    }
+                }
             }
         });
 
-        if changed {
-            self.save_error = self.save().err().map(|error| error.to_string());
+        if let Some((index, done)) = toggled {
+            self.set_task_done(index, done, now);
+        } else if changed {
+            self.persist_tasks();
         }
     }
 }

@@ -5,8 +5,8 @@ A small native desktop app for Windows, macOS, and Linux, built with Rust and
 Winit creates the window, and Glium renders the interface with OpenGL.
 
 - Type a task and press **Enter** or **Add**.
-- Check a task to mark it complete; uncheck it to reopen it.
-- Click **Delete** to remove a task.
+- Check a task to complete it; it disappears after **5 seconds** by default.
+- Uncheck it before it disappears to keep it.
 - Tasks save locally after each change.
 
 The JSON task file lives in the OS application data directory:
@@ -16,6 +16,22 @@ The JSON task file lives in the OS application data directory:
 | Windows | `%LOCALAPPDATA%\rust-todo-demo\tasks.json` |
 | macOS | `~/Library/Application Support/rust-todo-demo/tasks.json` |
 | Linux | `$XDG_DATA_HOME/rust-todo-demo/tasks.json` (defaults to `~/.local/share/`) |
+
+## Completion removal delay
+
+In **Settings**, set **Remove completed tasks after (seconds)** and click
+**Save delay** (or press Enter). The default is **5 seconds**; enter a positive
+whole number. The saved delay applies to tasks checked afterward. Tasks already
+counting down keep their original delay.
+
+A checked task is removed from `tasks.json` immediately, but stays visible with
+a countdown so you can uncheck it. Unchecking restores it to storage as an
+incomplete task. When the countdown ends, its row disappears. There are no
+Delete buttons.
+
+Closing the app during the countdown leaves the completed task removed. If
+saving fails, the row stays visible with an error and **Retry save**; you can
+still uncheck it. Completed tasks saved by older versions are removed on startup.
 
 ## Chinese input
 
@@ -94,12 +110,15 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 19 tests use temporary directories and do not touch your saved tasks or
+The 30 tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
 window. They also verify Chinese glyph coverage, IME composition/confirmation,
 Chinese text entry and persistence, cancellation, and composition key handling.
+Completion tests cover immediate JSON removal, countdown boundaries, undo,
+rechecking, independent timers, delay settings, old data, and save-error recovery.
+They advance a supplied monotonic clock without sleeping.
 
 Builds and tests have been checked on Linux, and the Windows x64 release has been
 cross-compiled. The user confirmed that the initial Windows demo launches.

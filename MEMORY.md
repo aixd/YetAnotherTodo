@@ -60,10 +60,51 @@
   still need interaction checks on those OSes; headless tests do not prove those
   native interactions. No desktop GUI was launched for this change.
 
+## Completed task removal
+
+- User feature: remove Delete buttons. Checking a task removes it from local
+  storage immediately, then removes its visible row after a configurable delay,
+  default 5 seconds. Unchecking before expiry cancels removal and restores the
+  task to storage as incomplete. Record this request in `FEATURES.md`.
+- Keep pending completed tasks only in memory; serialize incomplete tasks only.
+  This prevents completed tasks returning after closing/restarting mid-countdown.
+  Undo restores the original title and order, including duplicate/Chinese titles.
+- Store `completion_delay_secs` in `settings.json`; missing values default to 5.
+  Accept positive whole seconds, save using Save delay/Enter, and preserve the
+  shortcut. Invalid edits or failed saves leave the active delay unchanged.
+- Capture a monotonic start time and duration on each completion. Existing
+  timers keep their duration when settings change; rechecking starts a new one.
+  Tick from the event loop even while minimized, without timer threads or sleeps.
+- Show a countdown and uncheck-to-keep hint. Keep runtime widget IDs stable when
+  other rows expire; IDs/timers are never written to the existing JSON schema.
+- Hold all pending rows when task saving fails, retaining the existing retry UI
+  and the ability to uncheck. Successful retry allows expired rows to disappear.
+- Drop legacy saved `done: true` rows on load and save the filtered list using
+  the existing temporary-file-and-rename approach; expose migration save errors.
+- No Cargo dependencies or font/runtime resource requirements changed.
+
+## Completion removal validation
+
+- `cargo test --offline --locked`: all 30 tests pass, including 11 new tests for
+  immediate JSON removal, the exact five-second boundary, undo and original
+  order, repeated checking, independent timers, stable widget IDs, persisted
+  delay/defaults, invalid values, legacy completed data, and save-error recovery.
+- Updated the existing persistence/headless ImGui tests for the new storage
+  policy; Chinese input, glyph rendering, shortcuts and settings still pass.
+  Setting tests confirm that delay and shortcut changes preserve each other.
+- Tests advance injected `Instant` values without sleeps or desktop shortcuts;
+  they never touch the user's real data. No interactive GUI was launched.
+- Clippy with `--all-targets -- -D warnings`, `cargo fmt --check`, and
+  `git diff --check` pass. Cargo manifest and lockfile are unchanged.
+- Linux and Windows x64 release builds pass. Windows release unit tests
+  cross-compile with `--no-run`; native Windows execution was not performed.
+- Windows executable remains x86-64 and imports only Windows system DLLs.
+
 ## Settings pane and global shortcut
 
 - Add a settings pane alongside the task list pane.
-- Include one setting: a configurable global shortcut for starting a new todo.
+- Initially include one setting: a configurable global shortcut for starting a
+  new todo. The completion removal delay is now an additional requested setting.
 - Example shortcut: Ctrl+Alt+T. Pressing it focuses the new-task text input,
   including when another app is focused; activate the todo window as needed.
 - This prepares input; the existing Enter/Add action submits the task.
@@ -104,7 +145,7 @@
 - Use `imgui` 0.12 with the compatible `imgui-winit-support` and
   `imgui-glium-renderer` 0.13, plus Glium 0.35 for native OpenGL rendering.
 - Keep the feature set to the requested todo actions, local saving, Chinese
-  input, and the settings pane with its one global-shortcut setting.
+  input, and settings for the global shortcut and completion removal delay.
 - Use the OS local application data directory, without a server or account.
 - Write a temporary file before replacing the task file. Report save failures
   in the window with a retry button. Refuse to overwrite invalid existing JSON.
@@ -141,11 +182,11 @@
 - `cargo build --release --offline --locked --target x86_64-pc-windows-gnu`
   succeeds.
 - Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 14 MB,
-  rebuilt with Chinese input and its embedded font).
+  rebuilt with Chinese input, its embedded font, and delayed completion removal).
 - Verified the PE executable is x86-64 using MinGW's `objdump`.
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
-- SHA-256: `fe212b716bce5fb9a3a9831e9ee517ee78ed81d38f133a227089dbde4ccb06f8`.
+- SHA-256: `c0a37c7d675336446181e560b0758e2f4b3b84a79c537ffd8bdffd1190fe604a`.
 - The user reports that the delivered app launches successfully. Agent-side
   Windows execution has not been tested; no Wine is installed.
 

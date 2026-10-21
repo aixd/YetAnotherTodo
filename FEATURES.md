@@ -16,12 +16,15 @@ Keep it updated when new features are requested or implemented.
 | Configurable global shortcut to focus new-task input | Implemented; native Windows/macOS interaction checks pending |
 | Chinese text input in the new-task field | Implemented; native IME interaction checks pending |
 | Portable releases with Chinese font included | Implemented; font embedded in each executable |
+| Remove Delete buttons; automatically remove completed tasks with undo | Implemented |
+| Configurable completion removal delay, default 5 seconds | Implemented |
 
 ## Existing demo behavior
 
 - Add a task by typing a title and pressing Enter or clicking Add.
-- Check or uncheck tasks to change completion state.
-- Delete tasks.
+- Check a task to complete it and start its removal countdown.
+- Uncheck it during the countdown to keep it.
+- Remove completed tasks from storage immediately and from the list after the delay.
 - Show the number of remaining tasks.
 - Save tasks locally and reload them on startup.
 
@@ -86,6 +89,37 @@ machine's installed fonts or temporary dependency changes.
 - Unit coverage includes actual Chinese glyphs, IME commits into the focused
   task input, composition key handling, cancellation, and Chinese persistence.
 - Native Windows/macOS Chinese IME interaction still needs checking on those OSes.
+
+## Implemented: delayed removal of completed tasks
+
+The user requested removal of the Delete buttons. Checking a task completes it
+and starts a user-defined removal delay, defaulting to **5 seconds**, configured
+in the settings pane. During that interval, unchecking cancels removal and keeps
+the task.
+
+### Storage and undo
+
+- Remove a checked task from `tasks.json` immediately, keeping its visible row
+  only in memory during the countdown.
+- Unchecking restores the task to JSON as incomplete, with its original title
+  and position. Rechecking starts a fresh countdown.
+- Expiration removes only the in-memory row; it needs no further disk write.
+- Closing/restarting during the countdown leaves the completed task removed.
+- If saving fails, keep the row visible and show the existing error/retry UI.
+  Do not discard completed rows until the storage update succeeds.
+- Completed rows saved by older versions are removed when loading the new app.
+
+### Setting and timing
+
+- **Remove completed tasks after (seconds)** accepts positive whole seconds,
+  with **Save delay** or Enter to apply. Existing settings default to 5 seconds.
+- Save the delay alongside the global shortcut in `settings.json`; changing
+  either setting preserves the other.
+- Each completion captures its delay. Setting changes apply to subsequent
+  completions; timers already running retain their original duration.
+- Show remaining seconds and an uncheck-to-keep hint. Advance timers while the
+  app is minimized, and retain stable widget identities when rows expire.
+- No new dependencies or runtime resources are required.
 
 ## Development requirements
 

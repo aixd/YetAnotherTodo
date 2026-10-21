@@ -90,6 +90,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
             Event::AboutToWait => {
+                // Completion countdowns advance even while the window is minimized.
+                app.tick(Instant::now());
                 // Bound redraws so an idle todo window does not spin at full speed.
                 if Instant::now() >= next_frame {
                     window.request_redraw();

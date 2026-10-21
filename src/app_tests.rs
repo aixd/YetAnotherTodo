@@ -3,6 +3,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
+    time::{Duration, Instant},
 };
 
 // Own a fresh directory per test; never read or alter the user's task file.
@@ -64,18 +65,15 @@ fn task_changes_survive_repeated_saves_and_restarts() {
         app.draft = title.into();
         app.add_task();
     }
-    app.tasks[1].done = true;
     app.save().unwrap();
 
     let mut app = TodoApp::load_from(path.clone()).unwrap();
     assert_eq!(app.tasks.len(), 3);
     assert_eq!(app.tasks[0].title, "Read \"Rust\"");
     assert_eq!(app.tasks[1].title, "学习 Rust 🦀");
-    assert!(app.tasks[1].done);
+    assert!(!app.tasks[1].done);
     assert_eq!(app.tasks[2].title, "line one\nline two\\three");
-    app.tasks[1].done = false;
-    app.tasks.remove(0);
-    app.save().unwrap();
+    app.set_task_done(0, true, Instant::now());
 
     let mut app = TodoApp::load_from(path.clone()).unwrap();
     assert_eq!(app.tasks.len(), 2);
@@ -151,7 +149,7 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
         if state == 1 {
             app.draft = "A long task title that should wrap within a small window. ".repeat(8);
             app.add_task();
-            app.tasks[0].done = true;
+            app.tasks[0].set_done(true, Instant::now(), Duration::from_secs(5));
             context.io_mut().display_size = [340.0, 300.0];
         } else if state == 2 {
             app.save_error = Some("Example filesystem error".into());
@@ -227,7 +225,266 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
     assert_eq!(app.tasks[1].title, format!("{before}中文学习，買菜。"));
     assert!(app.draft.is_empty());
     let reloaded = TodoApp::load_from(directory.task_path()).unwrap();
-    assert_eq!(reloaded.tasks[1].title, app.tasks[1].title);
+    assert_eq!(reloaded.tasks.len(), 1);
+    assert_eq!(reloaded.tasks[0].title, app.tasks[1].title);
+}
+
+fn app_with_tasks(directory: &TestDirectory, titles: &[&str]) -> TodoApp {
+    let mut app = TodoApp::load_from(directory.task_path()).unwrap();
+    for title in titles {
+        app.draft = (*title).into();
+        assert!(app.add_task());
+    }
+    app.persist_tasks();
+    assert!(app.save_error.is_none());
+    app
+}
+
+#[test]
+fn checking_removes_from_json_immediately_and_from_memory_at_five_seconds() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &["学习 Rust", "Keep this"]);
+    let now = Instant::now();
+    app.set_task_done(0, true, now);
+    assert!(app.save_error.is_none());
+    assert!(app.tasks[0].done);
+    assert_eq!(app.tasks.len(), 2);
+    let bytes = fs::read(directory.task_path()).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        saved,
+        serde_json::json!([{"title": "Keep this", "done": false}])
+    );
+    assert_eq!(
+        TodoApp::load_from(directory.task_path())
+            .unwrap()
+            .tasks
+            .len(),
+        1
+    );
+    app.tick(now + Duration::from_millis(4999));
+    assert_eq!(app.tasks.len(), 2);
+    app.tick(now + Duration::from_secs(5));
+    assert_eq!(app.tasks.len(), 1);
+    assert_eq!(app.tasks[0].title, "Keep this");
+    // Expiry needs no second disk write: the JSON was already correct.
+    assert_eq!(fs::read(directory.task_path()).unwrap(), bytes);
+}
+
+#[test]
+fn unchecking_during_countdown_restores_original_title_and_order() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &["First", "買菜", "Last"]);
+    let now = Instant::now();
+    app.set_task_done(1, true, now);
+    app.tick(now + Duration::from_secs(4));
+    app.set_task_done(1, false, now + Duration::from_secs(4));
+    assert!(!app.tasks[1].done);
+    assert!(app.tasks[1].removal.is_none());
+    app.tick(now + Duration::from_secs(100));
+    assert_eq!(app.tasks.len(), 3);
+    let loaded = TodoApp::load_from(directory.task_path()).unwrap();
+    assert_eq!(
+        loaded
+            .tasks
+            .iter()
+            .map(|task| task.title.as_str())
+            .collect::<Vec<_>>(),
+        ["First", "買菜", "Last"]
+    );
+    assert!(
+        loaded
+            .tasks
+            .iter()
+            .all(|task| !task.done && task.removal.is_none())
+    );
+}
+
+#[test]
+fn rechecking_starts_a_fresh_countdown_and_does_not_duplicate_tasks() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &["Same title", "Same title"]);
+    let now = Instant::now();
+    app.set_task_done(0, true, now);
+    app.set_task_done(0, false, now + Duration::from_secs(3));
+    app.set_task_done(0, true, now + Duration::from_secs(4));
+    app.tick(now + Duration::from_secs(5));
+    assert_eq!(app.tasks.len(), 2);
+    app.tick(now + Duration::from_secs(9));
+    assert_eq!(app.tasks.len(), 1);
+    assert!(!app.tasks[0].done);
+    assert_eq!(
+        TodoApp::load_from(directory.task_path())
+            .unwrap()
+            .tasks
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn independent_countdowns_preserve_widget_ids_when_other_tasks_expire() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &["First", "Second", "Third"]);
+    let now = Instant::now();
+    let third_id = app.tasks[2].id;
+    app.set_task_done(0, true, now);
+    app.set_task_done(1, true, now + Duration::from_secs(2));
+    app.tick(now + Duration::from_secs(5));
+    assert_eq!(app.tasks.len(), 2);
+    assert_eq!(app.tasks[0].title, "Second");
+    app.tick(now + Duration::from_secs(7));
+    assert_eq!(app.tasks.len(), 1);
+    assert_eq!(app.tasks[0].id, third_id);
+    app.draft = "Fourth".into();
+    app.add_task();
+    assert!(app.tasks[1].id > third_id);
+}
+
+#[test]
+fn delay_defaults_for_old_settings_and_persists_without_changing_shortcut() {
+    let directory = TestDirectory::new();
+    app_with_tasks(&directory, &["Old countdown", "New countdown"]);
+    let settings_path = directory.task_path().with_file_name("settings.json");
+    fs::write(&settings_path, r#"{"add_todo_shortcut":"Ctrl+Alt+T"}"#).unwrap();
+    let mut app = TodoApp::load_from(directory.task_path()).unwrap();
+    assert_eq!(app.settings.completion_delay_secs, 5);
+    assert_eq!(app.completion_delay_draft, "5");
+    let now = Instant::now();
+    app.set_task_done(0, true, now);
+    app.completion_delay_draft = " 12 ".into();
+    app.apply_completion_delay();
+    assert!(app.completion_delay_error.is_none());
+    assert_eq!(app.settings.completion_delay_secs, 12);
+    assert_eq!(app.completion_delay_draft, "12");
+    assert_eq!(app.shortcut(), "Ctrl+Alt+T");
+    app.set_task_done(1, true, now);
+    app.tick(now + Duration::from_secs(5));
+    assert_eq!(app.tasks.len(), 1);
+    assert_eq!(app.tasks[0].title, "New countdown");
+    app.tick(now + Duration::from_secs(12));
+    assert!(app.tasks.is_empty());
+    let loaded = TodoApp::load_from(directory.task_path()).unwrap();
+    assert_eq!(loaded.settings.completion_delay_secs, 12);
+    assert_eq!(loaded.shortcut(), "Ctrl+Alt+T");
+}
+
+#[test]
+fn invalid_delay_edits_preserve_the_previous_setting_and_file() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &[]);
+    app.apply_completion_delay();
+    let settings_path = directory.task_path().with_file_name("settings.json");
+    let before = fs::read(&settings_path).unwrap();
+    for text in ["", "0", "-1", "1.5", "five", "4294967296"] {
+        app.completion_delay_draft = text.into();
+        app.apply_completion_delay();
+        assert!(app.completion_delay_error.is_some(), "accepted {text:?}");
+        assert_eq!(app.settings.completion_delay_secs, 5);
+        assert_eq!(fs::read(&settings_path).unwrap(), before);
+    }
+    app.completion_delay_draft = "1".into();
+    app.apply_completion_delay();
+    assert!(app.completion_delay_error.is_none());
+    assert_eq!(app.settings.completion_delay_secs, 1);
+}
+
+#[test]
+fn invalid_saved_delay_is_reported_without_overwriting_settings() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &[]);
+    app.apply_completion_delay();
+    let settings_path = directory.task_path().with_file_name("settings.json");
+    for text in [
+        r#"{"completion_delay_secs":0}"#,
+        r#"{"completion_delay_secs":-1}"#,
+    ] {
+        fs::write(&settings_path, text).unwrap();
+        assert!(TodoApp::load_from(directory.task_path()).is_err());
+        assert_eq!(fs::read_to_string(&settings_path).unwrap(), text);
+    }
+}
+
+#[test]
+fn failed_delay_save_keeps_active_delay_and_can_be_retried() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &[]);
+    let settings_path = directory.task_path().with_file_name("settings.json");
+    fs::create_dir(&settings_path).unwrap();
+    app.completion_delay_draft = "8".into();
+    app.apply_completion_delay();
+    assert!(app.completion_delay_error.is_some());
+    assert_eq!(app.settings.completion_delay_secs, 5);
+    fs::remove_dir(&settings_path).unwrap();
+    app.apply_completion_delay();
+    assert!(app.completion_delay_error.is_none());
+    assert_eq!(
+        TodoApp::load_from(directory.task_path())
+            .unwrap()
+            .settings
+            .completion_delay_secs,
+        8
+    );
+}
+
+#[test]
+fn failed_task_save_keeps_completed_rows_visible_until_retry_succeeds() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &["Do not lose this"]);
+    let path = directory.task_path();
+    let backup = path.with_extension("backup");
+    fs::rename(&path, &backup).unwrap();
+    fs::create_dir(&path).unwrap();
+    let now = Instant::now();
+    app.set_task_done(0, true, now);
+    assert!(app.save_error.is_some());
+    app.tick(now + Duration::from_secs(30));
+    assert_eq!(app.tasks.len(), 1);
+    fs::remove_dir(&path).unwrap();
+    fs::rename(&backup, &path).unwrap();
+    app.persist_tasks();
+    assert!(app.save_error.is_none());
+    assert!(TodoApp::load_from(path).unwrap().tasks.is_empty());
+    app.tick(now + Duration::from_secs(30));
+    assert!(app.tasks.is_empty());
+}
+
+#[test]
+fn failed_undo_save_keeps_restored_task_available_for_retry() {
+    let directory = TestDirectory::new();
+    let mut app = app_with_tasks(&directory, &["Keep me"]);
+    let now = Instant::now();
+    app.set_task_done(0, true, now);
+    let path = directory.task_path();
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    app.set_task_done(0, false, now + Duration::from_secs(1));
+    assert!(app.save_error.is_some());
+    assert!(!app.tasks[0].done);
+    app.tick(now + Duration::from_secs(30));
+    assert_eq!(app.tasks.len(), 1);
+    fs::remove_dir(&path).unwrap();
+    app.persist_tasks();
+    assert!(app.save_error.is_none());
+    assert_eq!(TodoApp::load_from(path).unwrap().tasks[0].title, "Keep me");
+}
+
+#[test]
+fn legacy_completed_tasks_are_removed_on_load_and_not_written_back() {
+    let directory = TestDirectory::new();
+    let path = directory.task_path();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        r#"[{"title":"Old completed","done":true},{"title":"Keep","done":false}]"#,
+    )
+    .unwrap();
+    let app = TodoApp::load_from(path.clone()).unwrap();
+    assert!(app.save_error.is_none());
+    assert_eq!(app.tasks.len(), 1);
+    assert_eq!(app.tasks[0].title, "Keep");
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(saved, serde_json::json!([{"title":"Keep","done":false}]));
 }
 
 #[test]
@@ -239,6 +496,8 @@ fn shortcut_setting_survives_restart_without_changing_task_format() {
     app.add_task();
     app.save().unwrap();
     let task_bytes = fs::read(&path).unwrap();
+    app.completion_delay_draft = "9".into();
+    app.apply_completion_delay();
     app.shortcut_result(" Ctrl+Alt+T ", Ok(()));
     assert!(app.shortcut_error.is_none());
     assert_eq!(fs::read(&path).unwrap(), task_bytes);
@@ -246,6 +505,7 @@ fn shortcut_setting_survives_restart_without_changing_task_format() {
     let app = TodoApp::load_from(path.clone()).unwrap();
     assert_eq!(app.shortcut(), "Ctrl+Alt+T");
     assert_eq!(app.shortcut_draft, "Ctrl+Alt+T");
+    assert_eq!(app.settings.completion_delay_secs, 9);
     assert_eq!(app.tasks[0].title, "Keep existing tasks");
     assert!(!app.shortcut_registered); // Main registers it with the OS on startup.
 }
