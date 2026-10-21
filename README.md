@@ -17,6 +17,26 @@ The JSON task file lives in the OS application data directory:
 | macOS | `~/Library/Application Support/rust-todo-demo/tasks.json` |
 | Linux | `$XDG_DATA_HOME/rust-todo-demo/tasks.json` (defaults to `~/.local/share/`) |
 
+## Global add-todo shortcut
+
+The **Settings** pane sits beside the task list. Enter a combination such as
+`Ctrl+Alt+T` in **Add todo shortcut** and click **Apply** (or press Enter).
+
+While the app is running, the shortcut restores and activates its window and
+focuses the new-task input, including when you are using another app. Type the
+title and press Enter to add the task. Existing draft text is kept until you edit
+it. The shortcut itself does not create a task.
+
+The setting is saved in `settings.json` next to `tasks.json` and restored on
+startup. It starts disabled; leave the setting blank and Apply to disable it
+again. If the combination is already taken, the pane shows an error and keeps
+the previous shortcut active. Use Ctrl, Alt, or Super/Command, optionally with
+Shift, followed by one key.
+
+Global shortcuts are supported on Windows, macOS, and Linux X11. The app uses
+X11 when available on Linux. Native Wayland global shortcuts and window
+activation are not supported by the current backend.
+
 ## Run
 
 Install a current stable [Rust toolchain](https://rustup.rs/), then run:
@@ -59,12 +79,15 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The tests use temporary directories and do not touch your saved tasks. They cover
-blank input, title trimming, saving/reloading changes, invalid JSON, filesystem
-failures, and rendering ImGui frames without a desktop window.
+The 16 tests use temporary directories and do not touch your saved tasks or
+register desktop shortcuts. They cover task and settings persistence, invalid
+data, filesystem failures, shortcut validation, safe rebinding and disabling,
+and typing into the real ImGui input after requesting focus without a desktop
+window.
 
-Builds and tests have been checked on Linux. Windows and macOS use the same
-source and still need native runtime checks on those systems.
+Builds and tests have been checked on Linux, and the Windows x64 release has been
+cross-compiled. The user confirmed that the initial Windows demo launches.
+Interactive checks of the new global shortcut on Windows/macOS are still pending.
 
 Feature requests and their status are recorded in [FEATURES.md](FEATURES.md).
 Project decisions and completion notes are recorded in [MEMORY.md](MEMORY.md).

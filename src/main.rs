@@ -1,6 +1,9 @@
 mod app;
+mod settings;
+mod shortcut;
 
 use glium::{Surface, backend::glutin::SimpleWindowBuilder, winit};
+use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
 use imgui_winit_support::{HiDpiMode, WinitPlatform};
 use std::{
     error::Error,
@@ -10,12 +13,33 @@ use winit::event::{Event, WindowEvent};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut app = app::TodoApp::load()?;
-    let event_loop = winit::event_loop::EventLoop::new()?;
+    let mut event_loop_builder = winit::event_loop::EventLoop::<u32>::with_user_event();
+    // The global-hotkey backend uses X11. Use the same window system when it is
+    // available so activation can work as well as receiving the shortcut.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("DISPLAY").is_some() {
+        use winit::platform::x11::EventLoopBuilderExtX11;
+        event_loop_builder.with_x11();
+    }
+    let event_loop = event_loop_builder.build()?;
+    let proxy = event_loop.create_proxy();
+    GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
+        if event.state == HotKeyState::Pressed {
+            let _ = proxy.send_event(event.id);
+        }
+    }));
+    let mut shortcuts = shortcut::Shortcuts::new();
+    let saved_shortcut = app.shortcut().to_owned();
+    let result = match &mut shortcuts {
+        Ok(shortcuts) => shortcuts.apply(&saved_shortcut),
+        Err(error) => Err(format!("Global shortcuts unavailable: {error}")),
+    };
+    app.shortcut_result(&saved_shortcut, result);
     let (window, display) = SimpleWindowBuilder::new()
         .with_title("Todo Demo")
-        .with_inner_size(480, 560)
+        .with_inner_size(860, 560)
         .build(&event_loop);
-    window.set_min_inner_size(Some(winit::dpi::LogicalSize::new(340.0, 300.0)));
+    window.set_min_inner_size(Some(winit::dpi::LogicalSize::new(660.0, 360.0)));
 
     let mut imgui = imgui::Context::create();
     imgui.set_ini_filename(None);
@@ -46,6 +70,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     event_loop.run(move |event, target| {
         platform.handle_event(imgui.io_mut(), &window, &event);
         match event {
+            Event::UserEvent(id) => {
+                if shortcuts
+                    .as_ref()
+                    .is_ok_and(|shortcuts| shortcuts.matches(id))
+                {
+                    window.set_minimized(false);
+                    window.focus_window();
+                    app.request_new_task_focus();
+                    window.request_redraw();
+                }
+            }
             Event::AboutToWait => {
                 // Bound redraws so an idle todo window does not spin at full speed.
                 if Instant::now() >= next_frame {
@@ -74,6 +109,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                     let ui = imgui.frame();
                     app.draw(ui);
+                    if let Some(text) = app.take_shortcut_request() {
+                        let result = match &mut shortcuts {
+                            Ok(shortcuts) => shortcuts.apply(&text),
+                            Err(error) => Err(format!("Global shortcuts unavailable: {error}")),
+                        };
+                        app.shortcut_result(&text, result);
+                    }
                     platform.prepare_render(ui, &window);
 
                     let mut frame = display.draw();

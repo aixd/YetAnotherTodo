@@ -143,4 +143,97 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
         assert!(draw_data.total_vtx_count > 0);
         assert!(draw_data.total_idx_count > 0);
     }
+
+    // A shortcut must focus the real ImGui input, preserve the draft, and leave
+    // task creation to Enter/Add. No desktop hotkey registration is needed here.
+    app.draft = "Existing draft".into();
+    app.request_new_task_focus();
+    for _ in 0..3 {
+        app.draw(context.frame());
+        context.render();
+    }
+    assert!(!app.focus_new_task, "new-task input never became active");
+    assert_eq!(app.draft, "Existing draft");
+    context.io_mut().add_input_character('x');
+    app.draw(context.frame());
+    context.render();
+    assert!(
+        app.draft.contains('x'),
+        "typing did not reach the task input"
+    );
+    assert_eq!(app.tasks.len(), 1);
+}
+
+#[test]
+fn shortcut_setting_survives_restart_without_changing_task_format() {
+    let directory = TestDirectory::new();
+    let path = directory.task_path();
+    let mut app = TodoApp::load_from(path.clone()).unwrap();
+    app.draft = "Keep existing tasks".into();
+    app.add_task();
+    app.save().unwrap();
+    let task_bytes = fs::read(&path).unwrap();
+    app.shortcut_result(" Ctrl+Alt+T ", Ok(()));
+    assert!(app.shortcut_error.is_none());
+    assert_eq!(fs::read(&path).unwrap(), task_bytes);
+
+    let app = TodoApp::load_from(path.clone()).unwrap();
+    assert_eq!(app.shortcut(), "Ctrl+Alt+T");
+    assert_eq!(app.shortcut_draft, "Ctrl+Alt+T");
+    assert_eq!(app.tasks[0].title, "Keep existing tasks");
+    assert!(!app.shortcut_registered); // Main registers it with the OS on startup.
+}
+
+#[test]
+fn failed_shortcut_change_keeps_saved_setting_and_reports_error() {
+    let directory = TestDirectory::new();
+    let path = directory.task_path();
+    let mut app = TodoApp::load_from(path.clone()).unwrap();
+    app.shortcut_result("Ctrl+Alt+T", Ok(()));
+    app.shortcut_result("Ctrl+Shift+N", Err("Already in use".into()));
+    assert_eq!(app.shortcut(), "Ctrl+Alt+T");
+    assert_eq!(app.shortcut_error.as_deref(), Some("Already in use"));
+    assert!(app.shortcut_registered);
+    assert_eq!(
+        TodoApp::load_from(path.clone()).unwrap().shortcut(),
+        "Ctrl+Alt+T"
+    );
+
+    app.shortcut_result("", Ok(()));
+    assert!(!app.shortcut_registered);
+    assert!(TodoApp::load_from(path).unwrap().shortcut().is_empty());
+}
+
+#[test]
+fn settings_save_failure_can_be_retried_without_losing_active_shortcut() {
+    let directory = TestDirectory::new();
+    let path = directory.task_path();
+    let mut app = TodoApp::load_from(path.clone()).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let settings_path = path.with_file_name("settings.json");
+    fs::create_dir(&settings_path).unwrap();
+    app.shortcut_result("Ctrl+Alt+T", Ok(()));
+    assert!(
+        app.shortcut_error
+            .as_ref()
+            .unwrap()
+            .contains("could not save")
+    );
+    assert!(app.shortcut_registered);
+
+    fs::remove_dir(&settings_path).unwrap();
+    app.shortcut_result("Ctrl+Alt+T", Ok(()));
+    assert!(app.shortcut_error.is_none());
+    assert_eq!(TodoApp::load_from(path).unwrap().shortcut(), "Ctrl+Alt+T");
+}
+
+#[test]
+fn malformed_settings_are_reported_and_preserved() {
+    let directory = TestDirectory::new();
+    let path = directory.task_path();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let settings_path = path.with_file_name("settings.json");
+    fs::write(&settings_path, "not valid JSON").unwrap();
+    assert!(TodoApp::load_from(path).is_err());
+    assert_eq!(fs::read_to_string(settings_path).unwrap(), "not valid JSON");
 }

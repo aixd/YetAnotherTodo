@@ -12,8 +12,8 @@ Keep it updated when new features are requested or implemented.
 | Cross-platform source for Windows, macOS, and Linux | Implemented; native macOS runtime validation pending |
 | Windows x64 executable | Built and delivered; user reports the app launches |
 | Brief demo with a small feature set | Ongoing constraint |
-| Settings pane alongside the task list pane | Requested; not implemented |
-| Configurable global shortcut to focus new-task input | Requested; not implemented |
+| Settings pane alongside the task list pane | Implemented |
+| Configurable global shortcut to focus new-task input | Implemented; native Windows/macOS interaction checks pending |
 
 ## Existing demo behavior
 
@@ -26,7 +26,7 @@ Keep it updated when new features are requested or implemented.
 These describe the delivered demo; the user's latest report confirms that it
 launches, with further interaction checks still pending.
 
-## Requested: settings pane and global add-todo shortcut
+## Implemented: settings pane and global add-todo shortcut
 
 ### Summary
 
@@ -55,8 +55,15 @@ When necessary, activate the todo window so the user can type into that input.
 - Ctrl+Alt+T is the user's example, not a mandated default or fixed shortcut.
 - Continue using Rust and Dear ImGui, with platform-specific global-hotkey
   registration and window activation as needed.
-- Implementing this feature and validating it on each supported platform are
-  pending. This entry records the request.
+- Settings are saved separately in `settings.json`; existing `tasks.json` data
+  remains compatible. No shortcut is enabled until the user configures one.
+- Blank input disables the shortcut. Invalid or unavailable combinations show an
+  error and keep the previous registration.
+- The OS backend supports Windows, macOS, and Linux X11. Native Wayland global
+  shortcuts and activation are currently unsupported.
+- Sixteen unit tests pass, including real ImGui input focus and typing, settings
+  persistence, and safe shortcut replacement using a fake OS registrar.
+- Native Windows/macOS interaction checks of the new shortcut are pending.
 
 ## Development requirements
 
@@ -65,5 +72,6 @@ When necessary, activate the todo window so the user can type into that input.
 - Record project decisions in `MEMORY.md` and feature requests in this file.
 - When the user is away, record routine decisions and defer questions until the
   requested work is complete.
-- Ask the user to install missing dependencies and wait; never download temporary
-  or portable substitutes.
+- Manage project dependencies autonomously. Ask the user to install missing
+  system-level dependencies and wait; never use temporary or portable substitutes
+  for system-level dependencies.

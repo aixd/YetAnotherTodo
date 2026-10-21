@@ -7,31 +7,59 @@
 - Keep the feature set small. Include unit tests.
 - While the user is away, make routine decisions here and save questions until
   after completing the demo.
-- Never download temporary or portable copies of missing dependencies. Ask the
-  user to install them, then wait for confirmation before continuing.
+- Manage project dependencies and implementation decisions autonomously,
+  including fetching Rust crates through Cargo. For missing system-level
+  dependencies, ask the user to install them and wait for confirmation. Never
+  substitute temporary or portable copies for system-level dependencies.
 - Use Git version control and Conventional Commits. The user installed Git.
 - Record every feature request in `FEATURES.md`, including its requirements and
   implementation status.
 
-## Latest feature request
+## Settings pane and global shortcut
 
 - Add a settings pane alongside the task list pane.
 - Include one setting: a configurable global shortcut for starting a new todo.
 - Example shortcut: Ctrl+Alt+T. Pressing it focuses the new-task text input,
   including when another app is focused; activate the todo window as needed.
 - This prepares input; the existing Enter/Add action submits the task.
-- The user asked to summarize and record the feature. It is documented in
-  `FEATURES.md` as requested, with implementation pending.
+- The user authorized implementation after recording the requirements. The
+  settings pane, persisted shortcut, and global activation/focus are implemented.
+- Manage the permanent `global-hotkey` Cargo dependency directly. No system-level
+  dependencies were needed for this feature.
+- Keep settings in a separate `settings.json` alongside `tasks.json`, preserving
+  compatibility with the initial demo's task storage.
+- Default to no shortcut; Ctrl+Alt+T remains an example. Blank input disables it.
+  Require Ctrl, Alt, or Super/Command so plain typing keys cannot be grabbed.
+- Register a replacement before removing the current shortcut; conflicts or
+  invalid input preserve the old registration. Ignore stale events and releases.
+- Restore/activate the native window and focus the actual ImGui task input on a
+  press. Preserve draft text until the user edits it; do not create a blank task.
+- Use X11 for the Linux window when available, matching the shortcut backend.
+  Native Wayland global shortcuts and activation remain unsupported.
 - The user reports that the delivered demo launches successfully. Complete
   workflow and global-hotkey checks remain pending.
+
+## Settings feature validation
+
+- `cargo test --offline --locked`: all 16 tests pass, including actual ImGui
+  focus/typing, settings persistence and error recovery, and safe hotkey rebinding.
+- `cargo clippy --offline --locked --all-targets -- -D warnings`: passes.
+- `cargo fmt --check`: passes.
+- Linux and Windows x64 release builds pass.
+- Windows release unit tests cross-compile with `cargo test --release --offline
+  --locked --target x86_64-pc-windows-gnu --no-run`; they were not executed.
+- Windows executable imports `RegisterHotKey`, `UnregisterHotKey`, and
+  `SetForegroundWindow`. No MinGW DLL imports remain.
+- Native OS interaction was not exercised by the headless tests. Windows/macOS
+  global-hotkey activation and minimized-window restoration need native checks.
 
 ## Decisions
 
 - Project directory: `/home/sorick/dev/playground/todo`.
 - Use `imgui` 0.12 with the compatible `imgui-winit-support` and
   `imgui-glium-renderer` 0.13, plus Glium 0.35 for native OpenGL rendering.
-- Limit features to adding, checking/unchecking, and deleting tasks, with a
-  remaining count and local JSON saving after changes.
+- Keep the feature set to the requested todo actions, local saving, and the
+  settings pane with its one global-shortcut setting.
 - Use the OS local application data directory, without a server or account.
 - Write a temporary file before replacing the task file. Report save failures
   in the window with a retry button. Refuse to overwrite invalid existing JSON.
@@ -49,7 +77,7 @@
 - Verify locally on Linux. Windows and macOS need native runtime checks on those
   systems before claiming they have been tested.
 
-## Completion
+## Initial demo completion
 
 - Demo implementation and README are complete.
 - `cargo test --offline --locked`: all six unit tests pass.
@@ -67,11 +95,12 @@
   target is installed.
 - `cargo build --release --offline --locked --target x86_64-pc-windows-gnu`
   succeeds.
-- Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 5.8 MB).
+- Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 6.0 MB,
+  rebuilt with the settings feature).
 - Verified the PE executable is x86-64 using MinGW's `objdump`.
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
-- SHA-256: `2b062ce956c8aa25998b4f1eeaf559f959b1e74292b0529f41e1d7b5af8fdf71`.
+- SHA-256: `f3452289ef565ddf134818ea81e50b4b526c328ab7c20f3ef9a1882118b4ddd7`.
 - The user reports that the delivered app launches successfully. Agent-side
   Windows execution has not been tested; no Wine is installed.
 
