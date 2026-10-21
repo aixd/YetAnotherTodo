@@ -66,4 +66,5 @@ failures, and rendering ImGui frames without a desktop window.
 Builds and tests have been checked on Linux. Windows and macOS use the same
 source and still need native runtime checks on those systems.
 
+Feature requests and their status are recorded in [FEATURES.md](FEATURES.md).
 Project decisions and completion notes are recorded in [MEMORY.md](MEMORY.md).

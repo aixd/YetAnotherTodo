@@ -10,6 +10,20 @@
 - Never download temporary or portable copies of missing dependencies. Ask the
   user to install them, then wait for confirmation before continuing.
 - Use Git version control and Conventional Commits. The user installed Git.
+- Record every feature request in `FEATURES.md`, including its requirements and
+  implementation status.
+
+## Latest feature request
+
+- Add a settings pane alongside the task list pane.
+- Include one setting: a configurable global shortcut for starting a new todo.
+- Example shortcut: Ctrl+Alt+T. Pressing it focuses the new-task text input,
+  including when another app is focused; activate the todo window as needed.
+- This prepares input; the existing Enter/Add action submits the task.
+- The user asked to summarize and record the feature. It is documented in
+  `FEATURES.md` as requested, with implementation pending.
+- The user reports that the delivered demo launches successfully. Complete
+  workflow and global-hotkey checks remain pending.
 
 ## Decisions
 
@@ -58,7 +72,8 @@
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
 - SHA-256: `2b062ce956c8aa25998b4f1eeaf559f959b1e74292b0529f41e1d7b5af8fdf71`.
-- Windows execution has not been tested; no Wine is installed.
+- The user reports that the delivered app launches successfully. Agent-side
+  Windows execution has not been tested; no Wine is installed.
 
 ## Questions for the user after completion
 
