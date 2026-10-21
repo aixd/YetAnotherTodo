@@ -1,0 +1,6 @@
+[env]
+CXXSTDLIB_STATIC_x86_64_pc_windows_gnu = "1"
+
+[target.x86_64-pc-windows-gnu]
+# Include the MinGW C++ runtime so the executable needs no MinGW DLL bundle.
+rustflags = ["-C", "link-arg=-static"]
