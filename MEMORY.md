@@ -17,6 +17,38 @@
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## Multiline task content
+
+- User feature: support multiline task content and submit with double Enter.
+- Use ImGui's multiline editor. Enter inserts a line break. Two consecutive
+  distinct Enter presses submit; no timing threshold. Keep Add as an alternative.
+- Track the editor's actual UTF-8 buffer and caret via its safe always callback.
+  Remove both gesture newlines, including when submitting in the middle of text.
+  Clear the active ImGui buffer inside the callback so old content cannot return.
+- Typing, caret/selection changes, navigation keys, modifiers, clicks, focus loss,
+  shortcut refocusing, and native IME events reset the sequence. Holding a key
+  and pasted blank lines cannot submit. Candidate-confirmation Enter stays guarded.
+- Preserve internal line breaks in display, UTF-8 JSON, and completion undo;
+  keep the existing trimming policy and ignore blank content. No schema migration,
+  dependency changes, or extra resources are needed.
+- Add eight input-state unit tests; extend the single headless ImGui test for
+  actual multiline editing, double submission, held keypad Enter, cleared drafts,
+  focus resets, and Chinese persistence. Extend undo coverage with multiline text.
+
+## Multiline validation
+
+- `cargo test --offline --locked`: all 38 tests pass, including the real ImGui
+  multiline editor, Chinese commits, two distinct Enter presses, held keypad
+  Enter, focus resets, persistence, and multiline completion undo.
+- `cargo clippy --offline --locked --all-targets -- -D warnings`,
+  `cargo fmt --check`, and `git diff --check` pass.
+- Linux and Windows x64 release builds pass. Windows release unit tests also
+  cross-compile with `--no-run`; they were not executed on Windows.
+- The Windows executable is x86-64, about 14 MB, and imports only Windows
+  system DLLs. Cargo manifest and lockfile remain unchanged.
+- No interactive desktop GUI was launched. Native Windows/macOS multiline and
+  IME interaction checks remain pending.
+
 ## Chinese task input
 
 - The user requested Chinese input in the task entry field and authorized full
@@ -107,7 +139,7 @@
   new todo. The completion removal delay is now an additional requested setting.
 - Example shortcut: Ctrl+Alt+T. Pressing it focuses the new-task text input,
   including when another app is focused; activate the todo window as needed.
-- This prepares input; the existing Enter/Add action submits the task.
+- This prepares input; double Enter or Add submits the task.
 - The user authorized implementation after recording the requirements. The
   settings pane, persisted shortcut, and global activation/focus are implemented.
 - Manage the permanent `global-hotkey` Cargo dependency directly. No system-level
@@ -182,11 +214,12 @@
 - `cargo build --release --offline --locked --target x86_64-pc-windows-gnu`
   succeeds.
 - Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 14 MB,
-  rebuilt with Chinese input, its embedded font, and delayed completion removal).
+  rebuilt with Chinese input, its embedded font, delayed completion removal,
+  and multiline tasks with double Enter submission).
 - Verified the PE executable is x86-64 using MinGW's `objdump`.
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
-- SHA-256: `c0a37c7d675336446181e560b0758e2f4b3b84a79c537ffd8bdffd1190fe604a`.
+- SHA-256: `eac0b844831023738e78467e777fcec67a6f6bea69ff20bce1b73afa05774fcb`.
 - The user reports that the delivered app launches successfully. Agent-side
   Windows execution has not been tested; no Wine is installed.
 

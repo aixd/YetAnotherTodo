@@ -18,10 +18,11 @@ Keep it updated when new features are requested or implemented.
 | Portable releases with Chinese font included | Implemented; font embedded in each executable |
 | Remove Delete buttons; automatically remove completed tasks with undo | Implemented |
 | Configurable completion removal delay, default 5 seconds | Implemented |
+| Multiline task content with double Enter to submit | Implemented |
 
 ## Existing demo behavior
 
-- Add a task by typing a title and pressing Enter or clicking Add.
+- Add a task with multiline content; Enter adds a line, double Enter or Add submits.
 - Check a task to complete it and start its removal countdown.
 - Uncheck it during the countdown to keep it.
 - Remove completed tasks from storage immediately and from the list after the delay.
@@ -52,7 +53,7 @@ When necessary, activate the todo window so the user can type into that input.
 4. After switching to another app, pressing the same shortcut activates the todo
    app and focuses its new-task input.
 5. Triggering the shortcut prepares input; submitting the title creates the task
-   through the existing Enter/Add behavior.
+   through double Enter or Add.
 
 ### Scope notes
 
@@ -83,7 +84,7 @@ machine's installed fonts or temporary dependency changes.
   to compose text, show preedit text, and position its candidate window at the
   input caret, including on displays with scaling.
 - Insert confirmed text once. Enter used to confirm a candidate does not also
-  submit the task; a subsequent Enter or Add creates it.
+  submit the task; double Enter afterward or Add creates it.
 - Preserve Chinese titles through saving and reopening the app.
 - Keep the Rust and Dear ImGui architecture. No Cargo dependencies were changed.
 - Unit coverage includes actual Chinese glyphs, IME commits into the focused
@@ -120,6 +121,24 @@ the task.
 - Show remaining seconds and an uncheck-to-keep hint. Advance timers while the
   app is minimized, and retain stable widget identities when rows expire.
 - No new dependencies or runtime resources are required.
+
+## Implemented: multiline tasks and double Enter submission
+
+The user requested multiline task content and double Enter to submit.
+
+- Replace the single-line task field with a multiline editor. Enter inserts a
+  line break; two consecutive distinct Enter presses submit nonblank content.
+- Remove the two submission line breaks, clear the editor, and retain internal
+  line breaks in task display, JSON storage, and completion undo.
+- Keep Add as an alternative submission action. Empty/whitespace-only content
+  does not create a task; leading/trailing whitespace is trimmed as before.
+- Typing, caret/selection changes, focus loss, shortcut refocusing, or IME events
+  reset the Enter sequence. Holding Enter and pasted blank lines do not submit.
+- Keep Chinese IME confirmation separate from task submission. Support regular
+  and keypad Enter. There is no timing limit between the two presses.
+- Preserve the existing JSON schema and dependencies. Existing tasks stay compatible.
+- Eight new unit tests and expanded headless ImGui/persistence/undo checks cover
+  the feature; native desktop interaction still needs checking on each OS.
 
 ## Development requirements
 

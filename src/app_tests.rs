@@ -161,7 +161,7 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
     }
 
     // A shortcut must focus the real ImGui input, preserve the draft, and leave
-    // task creation to Enter/Add. No desktop hotkey registration is needed here.
+    // task creation to double Enter/Add. No desktop hotkey registration is needed here.
     app.draft = "Existing draft".into();
     app.request_new_task_focus();
     for _ in 0..3 {
@@ -178,6 +178,9 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
         "typing did not reach the task input"
     );
     assert_eq!(app.tasks.len(), 1);
+
+    // Multiline focus preserves the caret; move to the end for this IME edit.
+    press_key(&mut app, &mut context, imgui::Key::End);
 
     // Feed native IME events into the real focused task input. Pinyin/preedit
     // must not enter the draft, and candidate confirmation must not add a task.
@@ -216,17 +219,84 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
     assert!(!input_method.forward_key(&enter, ElementState::Pressed));
     assert!(input_method.forward_key(&enter, ElementState::Released));
     assert!(input_method.forward_key(&enter, ElementState::Pressed));
-    context.io_mut().add_key_event(imgui::Key::Enter, true);
-    for _ in 0..3 {
-        app.draw(context.frame());
-        context.render();
-    }
+    press_key(&mut app, &mut context, imgui::Key::Enter);
+    assert_eq!(app.tasks.len(), 1, "one Enter submitted a task");
+    assert_eq!(app.draft, format!("{before}中文学习，買菜。\n"));
+    press_key(&mut app, &mut context, imgui::Key::Enter);
     assert_eq!(app.tasks.len(), 2);
     assert_eq!(app.tasks[1].title, format!("{before}中文学习，買菜。"));
     assert!(app.draft.is_empty());
     let reloaded = TodoApp::load_from(directory.task_path()).unwrap();
     assert_eq!(reloaded.tasks.len(), 1);
     assert_eq!(reloaded.tasks[0].title, app.tasks[1].title);
+
+    // A fresh task can be composed over multiple lines without stale editor
+    // contents returning after submission. Typing breaks the Enter sequence.
+    type_text(&mut app, &mut context, "第一行");
+    press_key(&mut app, &mut context, imgui::Key::Enter);
+    type_text(&mut app, &mut context, "Second line");
+    press_key(&mut app, &mut context, imgui::Key::Enter);
+    assert_eq!(app.tasks.len(), 2);
+    assert_eq!(app.draft, "第一行\nSecond line\n");
+    press_key(&mut app, &mut context, imgui::Key::Enter);
+    assert_eq!(app.tasks.len(), 3);
+    assert_eq!(app.tasks[2].title, "第一行\nSecond line");
+    assert!(app.draft.is_empty());
+    let reloaded = TodoApp::load_from(directory.task_path()).unwrap();
+    assert_eq!(reloaded.tasks[1].title, "第一行\nSecond line");
+
+    // Holding Enter can insert repeated line breaks but cannot submit.
+    type_text(&mut app, &mut context, "Held key");
+    context
+        .io_mut()
+        .add_key_event(imgui::Key::KeypadEnter, true);
+    draw_frames(&mut app, &mut context, 40);
+    context
+        .io_mut()
+        .add_key_event(imgui::Key::KeypadEnter, false);
+    draw_frames(&mut app, &mut context, 3);
+    assert_eq!(app.tasks.len(), 3);
+    assert!(app.draft.starts_with("Held key\n\n"));
+    press_key(&mut app, &mut context, imgui::Key::KeypadEnter);
+    assert_eq!(app.tasks.len(), 3);
+    press_key(&mut app, &mut context, imgui::Key::KeypadEnter);
+    assert_eq!(app.tasks.len(), 4);
+    assert_eq!(app.tasks[3].title, "Held key");
+    assert!(app.draft.is_empty());
+
+    // Refocusing through the global-shortcut path cancels an armed Enter,
+    // preserving the draft and requiring two fresh presses.
+    type_text(&mut app, &mut context, "Keep draft");
+    press_key(&mut app, &mut context, imgui::Key::Enter);
+    app.request_new_task_focus();
+    draw_frames(&mut app, &mut context, 3);
+    press_key(&mut app, &mut context, imgui::Key::Enter);
+    assert_eq!(app.tasks.len(), 4);
+    press_key(&mut app, &mut context, imgui::Key::Enter);
+    assert_eq!(app.tasks.len(), 5);
+    assert_eq!(app.tasks[4].title, "Keep draft");
+    assert!(app.draft.is_empty());
+}
+
+fn draw_frames(app: &mut TodoApp, context: &mut imgui::Context, count: usize) {
+    for _ in 0..count {
+        app.draw(context.frame());
+        context.render();
+    }
+}
+
+fn press_key(app: &mut TodoApp, context: &mut imgui::Context, key: imgui::Key) {
+    context.io_mut().add_key_event(key, true);
+    draw_frames(app, context, 3);
+    context.io_mut().add_key_event(key, false);
+    draw_frames(app, context, 3);
+}
+
+fn type_text(app: &mut TodoApp, context: &mut imgui::Context, text: &str) {
+    for ch in text.chars() {
+        context.io_mut().add_input_character(ch);
+    }
+    draw_frames(app, context, 3);
 }
 
 fn app_with_tasks(directory: &TestDirectory, titles: &[&str]) -> TodoApp {
@@ -274,7 +344,7 @@ fn checking_removes_from_json_immediately_and_from_memory_at_five_seconds() {
 #[test]
 fn unchecking_during_countdown_restores_original_title_and_order() {
     let directory = TestDirectory::new();
-    let mut app = app_with_tasks(&directory, &["First", "買菜", "Last"]);
+    let mut app = app_with_tasks(&directory, &["First", "買菜\n\nBuy tea", "Last"]);
     let now = Instant::now();
     app.set_task_done(1, true, now);
     app.tick(now + Duration::from_secs(4));
@@ -290,7 +360,7 @@ fn unchecking_during_countdown_restores_original_title_and_order() {
             .iter()
             .map(|task| task.title.as_str())
             .collect::<Vec<_>>(),
-        ["First", "買菜", "Last"]
+        ["First", "買菜\n\nBuy tea", "Last"]
     );
     assert!(
         loaded

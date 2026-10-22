@@ -4,7 +4,8 @@ A small native desktop app for Windows, macOS, and Linux, built with Rust and
 [`imgui`](https://github.com/imgui-rs/imgui-rs), the Dear ImGui Rust bindings.
 Winit creates the window, and Glium renders the interface with OpenGL.
 
-- Type a task and press **Enter** or **Add**.
+- Type a task, using **Enter** for a new line.
+- Press **Enter twice consecutively** or click **Add** to create it.
 - Check a task to complete it; it disappears after **5 seconds** by default.
 - Uncheck it before it disappears to keep it.
 - Tasks save locally after each change.
@@ -16,6 +17,16 @@ The JSON task file lives in the OS application data directory:
 | Windows | `%LOCALAPPDATA%\rust-todo-demo\tasks.json` |
 | macOS | `~/Library/Application Support/rust-todo-demo/tasks.json` |
 | Linux | `$XDG_DATA_HOME/rust-todo-demo/tasks.json` (defaults to `~/.local/share/`) |
+
+## Multiline tasks
+
+The task field supports multiple lines and scrolls for longer content. Enter
+inserts a line break; press Enter twice consecutively to submit. The two line
+breaks used to submit are removed, and the editor clears for the next task.
+Existing internal line breaks are preserved in the list and local JSON storage.
+
+Typing, moving the caret, or leaving the field resets the Enter sequence. Holding
+Enter or pasting text with blank lines does not submit. You can also click Add.
 
 ## Completion removal delay
 
@@ -37,7 +48,7 @@ still uncheck it. Completed tasks saved by older versions are removed on startup
 
 Focus the new-task field, switch to your OS's Chinese input method (for example
 Microsoft Pinyin on Windows), and type normally. Select/confirm a candidate to
-insert Chinese text. Press Enter again or click Add to create the task.
+insert Chinese text. Press Enter twice afterward or click Add to create the task.
 Composition text appears near the caret, where the native IME candidate window
 is also positioned. Chinese titles save and reload normally.
 
@@ -55,8 +66,8 @@ The **Settings** pane sits beside the task list. Enter a combination such as
 
 While the app is running, the shortcut restores and activates its window and
 focuses the new-task input, including when you are using another app. Type the
-title and press Enter to add the task. Existing draft text is kept until you edit
-it. The shortcut itself does not create a task.
+content and press Enter twice to add the task. Existing draft text is kept until
+you edit it. The shortcut itself does not create a task.
 
 The setting is saved in `settings.json` next to `tasks.json` and restored on
 startup. It starts disabled; leave the setting blank and Apply to disable it
@@ -110,7 +121,7 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 30 tests use temporary directories and do not touch your saved tasks or
+The 38 tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
@@ -119,6 +130,8 @@ Chinese text entry and persistence, cancellation, and composition key handling.
 Completion tests cover immediate JSON removal, countdown boundaries, undo,
 rechecking, independent timers, delay settings, old data, and save-error recovery.
 They advance a supplied monotonic clock without sleeping.
+Multiline tests cover double Enter, held keys, pasted blank lines, caret/selection
+changes, focus resets, Unicode content, and real ImGui entry and persistence.
 
 Builds and tests have been checked on Linux, and the Windows x64 release has been
 cross-compiled. The user confirmed that the initial Windows demo launches.

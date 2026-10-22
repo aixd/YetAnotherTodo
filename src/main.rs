@@ -3,6 +3,7 @@ mod fonts;
 mod ime;
 mod settings;
 mod shortcut;
+mod task_input;
 
 use glium::{Surface, backend::glutin::SimpleWindowBuilder, winit};
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
@@ -71,7 +72,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[allow(deprecated)]
     event_loop.run(move |event, target| {
         let forward = match &event {
-            Event::WindowEvent { event, .. } => input_method.handle_event(event, imgui.io_mut()),
+            Event::WindowEvent { event, .. } => {
+                if matches!(event, WindowEvent::Ime(_) | WindowEvent::Focused(false)) {
+                    app.reset_task_submission();
+                }
+                input_method.handle_event(event, imgui.io_mut())
+            }
             _ => true,
         };
         if forward {

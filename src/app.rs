@@ -44,6 +44,7 @@ pub struct TodoApp {
     next_task_id: usize,
     completion_delay_draft: String,
     completion_delay_error: Option<String>,
+    task_input: crate::task_input::TaskInput,
 }
 
 impl TodoApp {
@@ -87,6 +88,7 @@ impl TodoApp {
             next_task_id,
             completion_delay_draft,
             completion_delay_error: None,
+            task_input: Default::default(),
         };
         if migrated {
             app.persist_tasks();
@@ -106,7 +108,16 @@ impl TodoApp {
     }
 
     fn add_task(&mut self) -> bool {
-        let title = self.draft.trim();
+        let added = self.add_task_content(&self.draft.clone());
+        if added {
+            self.draft.clear();
+            self.reset_task_submission();
+        }
+        added
+    }
+
+    fn add_task_content(&mut self, content: &str) -> bool {
+        let title = content.trim();
         if title.is_empty() {
             return false;
         }
@@ -117,7 +128,6 @@ impl TodoApp {
             removal: None,
         });
         self.next_task_id += 1;
-        self.draft.clear();
         true
     }
 
@@ -200,7 +210,12 @@ impl TodoApp {
     }
 
     pub fn request_new_task_focus(&mut self) {
+        self.reset_task_submission();
         self.focus_new_task = true;
+    }
+
+    pub fn reset_task_submission(&mut self) {
+        self.task_input.reset();
     }
 
     pub fn draw(&mut self, ui: &Ui) {
@@ -276,24 +291,25 @@ impl TodoApp {
         ui.text_disabled(format!("{remaining} remaining"));
         ui.spacing();
 
-        ui.set_next_item_width((ui.content_region_avail()[0] - 65.0).max(60.0));
+        let input_size = [
+            (ui.content_region_avail()[0] - 65.0).max(60.0),
+            ui.text_line_height_with_spacing() * 3.0,
+        ];
         if focus {
             ui.set_keyboard_focus_here();
         }
-        let enter = ui
-            .input_text("##new-task", &mut self.draft)
-            .hint("What needs to get done?")
-            .enter_returns_true(true)
-            .build();
+        let submitted = self.task_input.draw(ui, &mut self.draft, input_size);
         if focus && ui.is_item_active() {
             self.focus_new_task = false;
         }
         ui.same_line();
         let add = ui.button("Add");
-        let mut changed = false;
-        if enter || add {
-            changed = self.add_task();
-        }
+        let mut changed = if let Some(content) = submitted {
+            self.add_task_content(&content)
+        } else {
+            add && self.add_task()
+        };
+        ui.text_wrapped("Enter: new line. Enter twice: add task.");
         ui.separator();
 
         if let Some(error) = &self.save_error {
