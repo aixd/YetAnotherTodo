@@ -17,6 +17,21 @@
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## Windows console window
+
+- User request: remove the command prompt window that appears while the app runs.
+- Set `windows_subsystem = "windows"` for Windows app builds, including debug
+  and release. Exclude unit test executables so test output remains available.
+- This uses a Rust crate attribute and requires no new dependencies.
+- The GUI build has no dedicated console for stdout/stderr. Native Windows
+  launch interaction has not been exercised in this Linux environment.
+- Updated the license instructions to point Windows users to the checked-in
+  `assets/fonts/OFL.txt`; the embedded font and license remain in the binary.
+- Validation: all 38 Linux unit tests pass; Linux and Windows x64 release
+  builds succeed, and Windows release unit tests cross-compile. PE inspection
+  confirms subsystem 2 (Windows GUI) for the app and subsystem 3 (Windows CUI)
+  for its unit test executable. Formatting and whitespace checks pass.
+
 ## Multiline task content
 
 - User feature: support multiline task content and submit with double Enter.
@@ -215,11 +230,11 @@
   succeeds.
 - Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 14 MB,
   rebuilt with Chinese input, its embedded font, delayed completion removal,
-  and multiline tasks with double Enter submission).
+  multiline tasks with double Enter submission, and no console window).
 - Verified the PE executable is x86-64 using MinGW's `objdump`.
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
-- SHA-256: `eac0b844831023738e78467e777fcec67a6f6bea69ff20bce1b73afa05774fcb`.
+- SHA-256: `92b14d261a91d3290ada0262fad94388dbc6b8dfdf860d4f875c243ef54d7fee`.
 - The user reports that the delivered app launches successfully. Agent-side
   Windows execution has not been tested; no Wine is installed.
 

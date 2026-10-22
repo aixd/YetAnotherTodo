@@ -19,6 +19,7 @@ Keep it updated when new features are requested or implemented.
 | Remove Delete buttons; automatically remove completed tasks with undo | Implemented |
 | Configurable completion removal delay, default 5 seconds | Implemented |
 | Multiline task content with double Enter to submit | Implemented |
+| Launch on Windows without a command prompt window | Implemented |
 
 ## Existing demo behavior
 
@@ -139,6 +140,14 @@ The user requested multiline task content and double Enter to submit.
 - Preserve the existing JSON schema and dependencies. Existing tasks stay compatible.
 - Eight new unit tests and expanded headless ImGui/persistence/undo checks cover
   the feature; native desktop interaction still needs checking on each OS.
+
+## Implemented: Windows launch without a console
+
+- The user reported a command prompt window appearing alongside the app.
+- Build the Windows app with the Windows GUI subsystem so launching it does not
+  open a console. Apply this to both debug and release app builds.
+- Keep unit test executables as console programs for test output.
+- No dependency changes are required.
 
 ## Development requirements
 

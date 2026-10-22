@@ -12,5 +12,6 @@ The copyright notice in that file is copied from the font's metadata.
 
 The font and its license are embedded in the executable at compile time. No
 runtime downloads, system font installation, or adjacent font files are needed.
-Run `todo-demo --font-license` (`todo-demo.exe --font-license` on Windows) to view
-the embedded notice and license. Keep this directory in source distributions.
+Run `todo-demo --font-license` on Linux/macOS to print the embedded notice and
+license, or read [OFL.txt](OFL.txt). The Windows GUI build does not open a console
+for command output. Keep this directory in source distributions.

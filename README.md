@@ -3,6 +3,7 @@
 A small native desktop app for Windows, macOS, and Linux, built with Rust and
 [`imgui`](https://github.com/imgui-rs/imgui-rs), the Dear ImGui Rust bindings.
 Winit creates the window, and Glium renders the interface with OpenGL.
+On Windows, the app launches without a separate command prompt window.
 
 - Type a task, using **Enter** for a new line.
 - Press **Enter twice consecutively** or click **Add** to create it.
@@ -55,8 +56,9 @@ is also positioned. Chinese titles save and reload normally.
 Noto Sans SC is embedded in each executable, so Chinese rendering works without
 installed Chinese fonts, adjacent font files, or runtime downloads. The source
 contains the permanent font asset and its SIL Open Font License in
-[`assets/fonts`](assets/fonts/README.md). Run `todo-demo --font-license`
-(`todo-demo.exe --font-license` on Windows) to view the embedded license.
+[`assets/fonts`](assets/fonts/README.md). Run `todo-demo --font-license` on
+Linux/macOS to print the embedded license, or read [OFL.txt](assets/fonts/OFL.txt).
+The Windows GUI build does not open a console for command output.
 Text composition uses the input method configured in the operating system.
 
 ## Global add-todo shortcut
