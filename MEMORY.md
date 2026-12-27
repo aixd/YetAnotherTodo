@@ -17,6 +17,160 @@
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## Current inline Settings, pin and glass frame
+
+- The user replaced the separate Settings popup with a page inside the list.
+  Only the body fades, over 220 ms in either direction. The follow-up keeps
+  the same toolbar, buttons and drag area throughout the transition. Highlight
+  the active gear in blue and omit the Settings heading. Quick entry retains
+  its own window.
+- Keep pending changes to language, shortcut and delay in a draft. Preview
+  language changes on the page. Save all fields with the translucent green
+  check on the right. The translucent red × on the left, Escape or the active
+  gear cancels. The toolbar × still quits. Keep the footer fixed and scroll
+  the fields on small windows. Invalid delays and unavailable shortcuts leave
+  committed values intact. On a failed file write, restore the old binding
+  and show an error if the OS rejects that restoration.
+- Start each launch on top. The pin directly right of the gear toggles the
+  native level and shows blue when enabled. Keep the choice for this session
+  when switching pages, docking and undocking.
+- Shorten the hover leave delay from 420 to 120 ms and the retraction from
+  280 to 160 ms. Initial docking and expansion still take 280 ms. Track pointer
+  movements and keep the dock expanded throughout editing and the return fade.
+- The Windows screenshot showed a dark outer stroke. Remove the shader's
+  edge darkening, let the Win32 region clip the glass once, and suppress
+  non-client border painting while preserving focus events.
+
+### Validation for inline Settings
+
+- All 69 Linux tests passed in debug and release. New checks include fixed
+  toolbar input during fades, pin levels, the compact footer, cancellation,
+  save rollback and faster retraction with pointer reentry.
+- Formatting, Clippy with warnings denied on Linux and Windows x64 GNU, both
+  release builds and the Windows release test build with `--no-run` passed.
+  MinGW objdump reports the Windows GUI subsystem and system DLL imports.
+- Reviewed Chinese and English offscreen layouts for the full and floating
+  lists using a simulated desktop. Captured a 22-frame transition preview
+  from the shared ImGui window in `target/todo-settings-fade.png` and the
+  two page layouts in `target/todo-inline-settings.png`. Native Windows border composition,
+  pin behavior and animation timing remain unverified on a Windows desktop.
+
+## Earlier list, modal Settings, language and Windows frame
+
+- The latest Windows screenshots showed a rectangular gray surface beyond
+  the rounded glass. Disable the Windows system backdrop, non-client rendering,
+  extra shadow and thick frame on all three windows. Keep the shader tint,
+  transparency and highlights. Match the native clip to its 22 logical pixel
+  radius, capped at half the shorter side for the dock tab. This supersedes
+  the earlier Windows Acrylic and extended-frame design.
+- Remove the list heading, count, inline editor, Add, instructions, Quick add
+  and floating +. Order the icons as minimize, quit, settings. Hide all hover
+  tips. Map ImGui Hand directly to winit Pointer because the 0.13 adapter
+  selects Grab. Use wrapped text height plus any removal status to position
+  the checkbox and its click target.
+- Open the 760 × 76 editor with the global shortcut or Ctrl+N in a focused
+  list. Also accept Cmd+N on macOS. The local shortcut keeps entry available
+  before global registration. Show the localized double-Enter hint and retain
+  the arrow, draft recovery and IME support.
+- Settings is a separate 420 × 520 modal window. Disable the Windows owner
+  while open, suppress list input, close and docking events, and leave
+  countdowns running. Global activation returns focus to Settings. Re-enable
+  the list before dismissing the popup and restoring focus.
+- Centralize labels, errors and dynamic messages in `src/i18n.rs`. Save
+  `language` in `settings.json` as `zh-CN` (default for old or missing files)
+  or `en`. Restore the previous choice if saving fails. Preserve task contents,
+  the shortcut and the completion delay.
+
+### Validation for this revision
+
+- `cargo test --offline --locked` and the same command with `--release`
+  passed all 60 Linux tests, up from 44.
+  New tests exercise real ImGui hover, mouse and key input, modal blocking
+  and recovery, checkbox placement, popup sizing, dock pause, cursor mapping,
+  language persistence, write failures and 100–200% corner scaling.
+- `cargo fmt --check` and Clippy with warnings denied passed for the current
+  source, including all targets on Linux and Windows x64 GNU. Both release
+  builds passed. The Windows release tests cross-compiled with `--no-run`,
+  including one Windows-only frame style test.
+- Inspected Chinese and English offscreen ImGui layouts for the list,
+  expanded dock, Settings and quick entry on a simulated desktop. This session
+  lacks desktop OpenGL libraries. Windows composition, cursor appearance,
+  native modal focus, hotkeys, IME and docking still need a native run.
+- Verified the Windows x64 GUI executable with MinGW objdump. Imports include
+  `EnableWindow`, `SetWindowRgn` and `DwmSetWindowAttribute` from system DLLs.
+
+## Earlier Windows frame, minimal quick entry and independent Settings
+
+- The user supplied two Windows screenshots showing system caption buttons
+  through the glass and different corner curves. Remove those controls on all
+  three windows. Filter caption and system-menu styles when winit reapplies
+  them, disable DWM's additional rounding and clip the backdrop to the same
+  22 logical pixel radius as the shader. Refresh the region on size/DPI changes.
+- Remove decorative checkmarks throughout. Keep functional task checkboxes.
+  Begin a list drag on any unclaimed primary press, including on text and
+  empty space. Leave editor selection, scrolling and button presses to ImGui.
+- Reduce Quick add to a 560 × 76 glass field with a placeholder and a drawn
+  right arrow. Preserve double Enter, multiline Chinese drafts and Escape.
+  A save error changes the placeholder and the arrow retries the pending write.
+- The follow-up request moved Settings into a separate window. Both list
+  layouts have gear, quit and minimize icons in that order at the upper left.
+  The Settings close icon and Escape hide only that popup. Keep the existing
+  shortcut and delay persistence. The single-column list starts at 540 × 560.
+  These decisions supersede the earlier side pane and heading-only drag area.
+- Validation passed for 44 Linux tests, formatting, Clippy on Linux and Windows
+  targets, both release builds and Windows test compilation. Headless ImGui
+  clicks exercise the toolbar, settings dismissal, task text and background
+  drag, checkbox and editor interactions, and multiline submission by arrow.
+  Inspected offscreen layouts for the three windows and expanded list. The
+  Windows GUI executable imports the frame and clipping APIs from system DLLs.
+  Native Windows visuals, resizing, dragging and keyboard focus still need
+  runtime verification, particularly at 150% scaling.
+
+## Earlier glass quick entry and floating edge list
+
+- The user requested an Apple-style glass input centered on the current
+  desktop when the configured shortcut fires. Dragging the task list to an
+  edge should shrink it with an animation and hovering should expand it.
+- Use two native windows with independent ImGui contexts, a shared font
+  atlas and a single draft. Center on the pointer's work area with the list
+  display as fallback. Save with double Enter or Add task. Dismissing keeps
+  the draft. Retry a failed write without adding a second copy.
+- Request Windows 11 Acrylic and native blur where available. Render the
+  tinted gradient, rim highlights and rounded contour in `src/glass.frag`.
+  Use the bundled font for both Latin and Chinese text.
+- Snap within 24 logical pixels of any work-area edge. The tab measures
+  22 by 84 logical pixels, rotated for horizontal edges. Animate over 280 ms,
+  allow 420 ms to return after leaving, and reveal new tasks for 1.8 seconds.
+  Restore the full list and settings via Undock or dragging the heading away.
+  Keep the dock state in memory. Native Wayland lacks absolute positioning.
+- Added direct Cargo references to existing locked graphics and platform
+  crates. No new crate versions, storage migrations or font files.
+- Validation passed for 44 Linux unit tests, rustfmt, Clippy with warnings
+  denied, and Linux and Windows x64 release builds. Windows tests were
+  cross-compiled only. The executable uses the GUI subsystem and system DLLs.
+- Inspected offscreen ImGui layouts for the main list, editor, handle and
+  expanded panel using temporary data. This environment lacks Linux OpenGL
+  runtime libraries. GPU rendering, blur, global activation, IME placement
+  and native drag/hover interaction still require desktop validation.
+
+## Windows title bar
+
+- User clarification: remove the native Windows title bar, rather than only the
+  console window. Keep the previous no-console behavior as well.
+- Set `with_decorations(false)` in the Windows window attributes before window
+  creation; Linux/macOS keep their native decorations. Preserve title metadata
+  for the taskbar and window switcher.
+- Use the existing My tasks heading as a drag handle with a hover hint. Place
+  Minimize and Close buttons in Settings, without adding a replacement title bar.
+  Dispatch these actions through winit on the event-loop thread after rendering.
+- Add a platform attributes unit test. No Cargo dependencies changed.
+- Validation: all 39 Linux unit tests pass. Clippy with warnings denied,
+  formatting, and whitespace checks pass. Linux and Windows x64 release builds
+  succeed; Windows release unit tests cross-compile without running. The Windows
+  executable still uses the GUI subsystem and only Windows system DLL imports.
+- Native Windows title-bar removal, dragging, and button interaction have not
+  been exercised in this Linux environment.
+
 ## Windows console window
 
 - User request: remove the command prompt window that appears while the app runs.
@@ -228,13 +382,13 @@
   target is installed.
 - `cargo build --release --offline --locked --target x86_64-pc-windows-gnu`
   succeeds.
-- Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 14 MB,
-  rebuilt with Chinese input, its embedded font, delayed completion removal,
-  multiline tasks with double Enter submission, and no console window).
+- Executable: `target/x86_64-pc-windows-gnu/release/todo-demo.exe` (about 15 MB,
+  rebuilt with glass quick entry, edge docking and the embedded font).
 - Verified the PE executable is x86-64 using MinGW's `objdump`.
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
-- SHA-256: `92b14d261a91d3290ada0262fad94388dbc6b8dfdf860d4f875c243ef54d7fee`.
+- The current Windows executable has SHA-256
+  `adf1ab8548b4ed8039d6c36d110445fc716388dccca9625f05f4261d6406628d`.
 - The user reports that the delivered app launches successfully. Agent-side
   Windows execution has not been tested; no Wine is installed.
 

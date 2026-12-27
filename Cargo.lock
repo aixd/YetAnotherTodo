@@ -1661,11 +1661,16 @@ dependencies = [
  "dirs",
  "glium",
  "global-hotkey",
+ "glutin-winit",
  "imgui",
  "imgui-glium-renderer",
  "imgui-winit-support",
+ "objc2-app-kit 0.2.2",
+ "objc2-foundation 0.2.2",
  "serde",
  "serde_json",
+ "windows-sys 0.59.0",
+ "x11rb",
 ]
 
 [[package]]

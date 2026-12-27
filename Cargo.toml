@@ -6,9 +6,26 @@ edition = "2024"
 [dependencies]
 dirs = "6"
 glium = "0.35"
+glutin-winit = "0.5"
 global-hotkey = "0.7"
 imgui = "0.12"
 imgui-glium-renderer = "0.13"
 imgui-winit-support = "0.13"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.13"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.2", default-features = false, features = ["NSEvent", "NSScreen"] }
+objc2-foundation = { version = "0.2", default-features = false, features = ["NSArray"] }

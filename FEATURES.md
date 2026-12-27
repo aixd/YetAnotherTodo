@@ -12,49 +12,106 @@ Keep it updated when new features are requested or implemented.
 | Cross-platform source for Windows, macOS, and Linux | Implemented; native macOS runtime validation pending |
 | Windows x64 executable | Built and delivered; user reports the app launches |
 | Brief demo with a small feature set | Ongoing constraint |
-| Settings pane alongside the task list pane | Implemented |
-| Configurable global shortcut to focus new-task input | Implemented; native Windows/macOS interaction checks pending |
+| Switch to Settings inside the list with a fade | Implemented, replaces the separate Settings window |
+| Keep all toolbar buttons in place and highlight the gear with no Settings heading | Implemented in both layouts |
+| Translucent red cancel and green save buttons below the form | Implemented and tested |
+| Start on top and toggle the pin to the right of Settings | Implemented, native stacking check pending |
+| Remove the dark outer stroke | Shader and Windows frame updated, native visual check pending |
+| Retract the floating list sooner and faster on pointer leave | Implemented and tested |
+| Drag the list from any non-interactive area | Implemented, native dragging check pending |
+| Minimal Quick add with a right-arrow submit button | Implemented |
+| Configurable global shortcut for centered glass quick entry | Implemented; native desktop checks pending |
+| Floating list with animated edge docking and hover expansion | Implemented; native desktop checks pending |
 | Chinese text input in the new-task field | Implemented; native IME interaction checks pending |
 | Portable releases with Chinese font included | Implemented; font embedded in each executable |
 | Remove Delete buttons; automatically remove completed tasks with undo | Implemented |
 | Configurable completion removal delay, default 5 seconds | Implemented |
 | Multiline task content with double Enter to submit | Implemented |
 | Launch on Windows without a command prompt window | Implemented |
+| Remove the native Windows title bar | Implemented |
+| Eliminate the rectangular Windows backdrop around glass corners | System backdrop and shadow disabled, native visual check pending |
+| Remove the heading, count, inline editor, Add and Quick add controls | Implemented for the main and floating lists |
+| Center checkboxes on the full task height | Implemented and tested with multiline, wrapped and completed tasks |
+| Prevent task interaction while editing settings | Implemented with page switching and shortcut suppression |
+| Wider Add task bar with a localized double-Enter hint | Implemented at 760 × 76 logical pixels |
+| Persistent Simplified Chinese and English language choice | Implemented, including migration and rollback on save errors |
+| Remove hover tips and use the clickable hand cursor | Implemented and tested in ImGui and the cursor mapper |
+| Expand regression tests for the revised UI and settings | 69 passed on Linux, Windows test build passed |
 
 ## Existing demo behavior
 
-- Add a task with multiline content; Enter adds a line, double Enter or Add submits.
+- Press Ctrl+N in the list or use a configured global shortcut to open the editor.
+- Enter adds a line. Double Enter or the arrow submits the task.
 - Check a task to complete it and start its removal countdown.
 - Uncheck it during the countdown to keep it.
 - Remove completed tasks from storage immediately and from the list after the delay.
-- Show the number of remaining tasks.
 - Save tasks locally and reload them on startup.
 
-These describe the delivered demo; the user's latest report confirms that it
-launches, with further interaction checks still pending.
+The user supplied Windows screenshots of the previous glass layout. Native
+checks of the revised frame and controls are pending.
 
-## Implemented: settings pane and global add-todo shortcut
+## Window refinements requested after Windows testing
+
+- Remove the three Windows caption controls from the list and quick entry.
+  Align the native window outline with the glass corners. Remove the decorative
+  checkmarks while keeping functional task checkboxes.
+- Allow dragging from the entire list surface, including task text and empty
+  space. Keep editing, scrolling, buttons and checkboxes interactive.
+- Show only the editor, its placeholder and a right-arrow submit icon in Quick add.
+- Keep minimize, exit, settings and pin at the top left. Use a pointing hand
+  on buttons and checkboxes. Hovering must never create a tooltip window.
+- Center each checkbox relative to the text and any countdown. Allow dragging
+  from the space vacated by the previous input and shortcut controls.
+- Prevent Windows from painting a rectangular backdrop or shadow behind the
+  rounded shader. Remove the dark edge tint and native border painting.
+  Clip the frame to the same radius after resize and DPI changes.
+
+## Implemented: glass quick entry and floating task list
+
+- Center the editor on the pointer's monitor. Focus the saved draft or show
+  “连续按两次回车添加任务” in Chinese and “Press Enter twice to add a task” in English.
+- Keep Chinese input and multiline editing. Double Enter or the right arrow
+  saves and dismisses. Escape and focus loss keep the draft. Failed saves
+  offer a retry without duplicating the task.
+- Drag the list near the left, right, top or bottom edge and release to
+  shrink the list into a small tab. Hover to expand over 280 ms. On pointer
+  leave, wait 120 ms and retract over 160 ms. Returning during the wait
+  cancels retraction. Use **Undock** or drag away to restore the full window.
+- Start pinned and toggle the window level using the pin. Keep the selection
+  through docking, undocking and page changes for the current session.
+- Preserve completion, undo and scrolling in the floating list. Briefly reveal
+  new tasks after quick entry. Preserve the saved task format.
+- Native blur depends on the compositor. Native Wayland does not provide
+  absolute window placement. Native interaction checks remain pending.
+
+## Inline Settings and global add-task shortcut
 
 ### Summary
 
-Add a settings pane alongside the task list as a peer pane. Initially it contains
-one setting: a keyboard shortcut for starting a new todo.
+Settings contains a language selector, global shortcut and completion delay.
+Preview the language on the form. Keep changes pending until the user saves.
+Validate all values before committing the new preferences. Retain the draft
+and report any save error so the user can retry.
 
 The user chooses a combination, for example **Ctrl+Alt+T**. Pressing that
 combination focuses the new-task text input, ready for typing. The shortcut must
 work both while the todo app is focused and while another application is focused.
-When necessary, activate the todo window so the user can type into that input.
+Activate the quick entry window so the user can type into that input.
 
 ### Acceptance criteria
 
-1. A settings pane is available alongside the task list pane.
-2. It contains one configurable option: the add-todo shortcut.
+1. Clicking the gear highlights it and fades the list into Settings over
+   220 ms. Keep the toolbar interactive and omit a separate Settings heading.
+2. Keep the dock expanded while editing. Block quick entry and task changes.
+   The translucent green check on the right saves all settings. Cancel with
+   the translucent red × on the left, Escape or a second click on the gear.
+   Keep the footer reachable even when the fields need to scroll.
 3. After setting Ctrl+Alt+T, pressing it within the todo app focuses the new-task
-   input.
-4. After switching to another app, pressing the same shortcut activates the todo
-   app and focuses its new-task input.
+   input in Quick add.
+4. After switching to another app, pressing the same shortcut activates
+   Quick add and focuses its new-task input.
 5. Triggering the shortcut prepares input; submitting the title creates the task
-   through double Enter or Add.
+   through double Enter or the right arrow.
 
 ### Scope notes
 
@@ -62,14 +119,15 @@ When necessary, activate the todo window so the user can type into that input.
 - Ctrl+Alt+T is the user's example, not a mandated default or fixed shortcut.
 - Continue using Rust and Dear ImGui, with platform-specific global-hotkey
   registration and window activation as needed.
-- Settings are saved separately in `settings.json`; existing `tasks.json` data
-  remains compatible. No shortcut is enabled until the user configures one.
+- Save `language` as `zh-CN` or `en` in `settings.json`. Older files default to
+  Simplified Chinese. Global shortcuts start disabled. Ctrl+N works in the list
+  even when no global shortcut is configured.
 - Blank input disables the shortcut. Invalid or unavailable combinations show an
   error and keep the previous registration.
 - The OS backend supports Windows, macOS, and Linux X11. Native Wayland global
   shortcuts and activation are currently unsupported.
-- Sixteen unit tests pass, including real ImGui input focus and typing, settings
-  persistence, and safe shortcut replacement using a fake OS registrar.
+- Tests cover real ImGui input focus, typing, language selection, settings
+  persistence and safe shortcut replacement using a fake OS registrar.
 - Native Windows/macOS interaction checks of the new shortcut are pending.
 
 ## Implemented: Chinese task input
@@ -85,7 +143,7 @@ machine's installed fonts or temporary dependency changes.
   to compose text, show preedit text, and position its candidate window at the
   input caret, including on displays with scaling.
 - Insert confirmed text once. Enter used to confirm a candidate does not also
-  submit the task; double Enter afterward or Add creates it.
+  submit the task. Double Enter afterward or the right arrow creates it.
 - Preserve Chinese titles through saving and reopening the app.
 - Keep the Rust and Dear ImGui architecture. No Cargo dependencies were changed.
 - Unit coverage includes actual Chinese glyphs, IME commits into the focused
@@ -96,7 +154,7 @@ machine's installed fonts or temporary dependency changes.
 
 The user requested removal of the Delete buttons. Checking a task completes it
 and starts a user-defined removal delay, defaulting to **5 seconds**, configured
-in the settings pane. During that interval, unchecking cancels removal and keeps
+in Settings. During that interval, unchecking cancels removal and keeps
 the task.
 
 ### Storage and undo
@@ -114,7 +172,7 @@ the task.
 ### Setting and timing
 
 - **Remove completed tasks after (seconds)** accepts positive whole seconds,
-  with **Save delay** or Enter to apply. Existing settings default to 5 seconds.
+  saved with the green check. Existing settings default to 5 seconds.
 - Save the delay alongside the global shortcut in `settings.json`; changing
   either setting preserves the other.
 - Each completion captures its delay. Setting changes apply to subsequent
@@ -131,8 +189,8 @@ The user requested multiline task content and double Enter to submit.
   line break; two consecutive distinct Enter presses submit nonblank content.
 - Remove the two submission line breaks, clear the editor, and retain internal
   line breaks in task display, JSON storage, and completion undo.
-- Keep Add as an alternative submission action. Empty/whitespace-only content
-  does not create a task; leading/trailing whitespace is trimmed as before.
+- Use the right arrow as an alternative submission action. Ignore blank
+  content and trim leading and trailing whitespace.
 - Typing, caret/selection changes, focus loss, shortcut refocusing, or IME events
   reset the Enter sequence. Holding Enter and pasted blank lines do not submit.
 - Keep Chinese IME confirmation separate from task submission. Support regular
@@ -148,6 +206,17 @@ The user requested multiline task content and double Enter to submit.
   open a console. Apply this to both debug and release app builds.
 - Keep unit test executables as console programs for test output.
 - No dependency changes are required.
+
+## Implemented: Windows window without a native title bar
+
+- The user clarified that the unwanted shell window meant the native title bar.
+- Disable native window decorations when creating the Windows app window.
+- Use the full non-interactive surface to move the window. Put minimize and
+  quit icons next to the gear in the list toolbar.
+- Keep the existing native decorations on Linux/macOS and keep the Windows
+  console suppression. No dependency changes are needed.
+- Add a unit test for platform-specific window attributes. Native Windows
+  interaction still needs checking on Windows.
 
 ## Development requirements
 

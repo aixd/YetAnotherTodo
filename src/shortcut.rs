@@ -1,3 +1,4 @@
+use crate::i18n::Text;
 use global_hotkey::{
     GlobalHotKeyManager,
     hotkey::{HotKey, Modifiers},
@@ -33,7 +34,7 @@ impl Shortcuts {
 }
 
 impl<R: Registration> Shortcuts<R> {
-    pub fn apply(&mut self, text: &str) -> Result<(), String> {
+    pub fn apply(&mut self, text: &str) -> Result<(), Text> {
         let replacement = parse_shortcut(text)?;
         if self.active == replacement {
             return Ok(());
@@ -41,17 +42,17 @@ impl<R: Registration> Shortcuts<R> {
 
         // Keep the old shortcut working when a new combination is unavailable.
         if let Some(shortcut) = replacement {
-            self.registrar.register(shortcut).map_err(|error| {
-                format!("Could not register shortcut: {error}. Try another combination.")
-            })?;
+            self.registrar
+                .register(shortcut)
+                .map_err(|_| Text::ShortcutInUse)?;
         }
         if let Some(old) = self.active
-            && let Err(error) = self.registrar.unregister(old)
+            && self.registrar.unregister(old).is_err()
         {
             if let Some(shortcut) = replacement {
                 let _ = self.registrar.unregister(shortcut);
             }
-            return Err(format!("Could not release the previous shortcut: {error}"));
+            return Err(Text::ShortcutReleaseFailed);
         }
         self.active = replacement;
         Ok(())
@@ -70,19 +71,19 @@ impl<R: Registration> Drop for Shortcuts<R> {
     }
 }
 
-fn parse_shortcut(text: &str) -> Result<Option<HotKey>, String> {
+fn parse_shortcut(text: &str) -> Result<Option<HotKey>, Text> {
     if text.trim().is_empty() {
         return Ok(None);
     }
     let shortcut = text
         .trim()
         .parse::<HotKey>()
-        .map_err(|error| format!("Invalid shortcut: {error}. Example: Ctrl+Alt+T"))?;
+        .map_err(|_| Text::InvalidShortcut)?;
     if !shortcut
         .mods
         .intersects(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER)
     {
-        return Err("Include Ctrl, Alt, or Super/Command with a key, e.g. Ctrl+Alt+T.".into());
+        return Err(Text::InvalidShortcut);
     }
     Ok(Some(shortcut))
 }

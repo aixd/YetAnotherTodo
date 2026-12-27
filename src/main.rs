@@ -1,20 +1,115 @@
 #![cfg_attr(all(target_os = "windows", not(test)), windows_subsystem = "windows")]
 
 mod app;
+mod desktop;
+mod dock;
+mod floating;
 mod fonts;
+mod glass;
+mod i18n;
 mod ime;
 mod settings;
 mod shortcut;
 mod task_input;
 
-use glium::{Surface, backend::glutin::SimpleWindowBuilder, winit};
+use app::{TodoApp, WindowAction};
+use glass::Glass;
+use glium::winit::{
+    self,
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    keyboard::{Key, NamedKey},
+    window::{Window, WindowLevel},
+};
 use global_hotkey::{GlobalHotKeyEvent, HotKeyState};
-use imgui_winit_support::{HiDpiMode, WinitPlatform};
+use i18n::{Language, Text};
 use std::{
     error::Error,
     time::{Duration, Instant},
 };
-use winit::event::{Event, WindowEvent};
+
+const QUICK_SIZE: LogicalSize<f64> = LogicalSize::new(760.0, 76.0);
+const LIST_SIZE: LogicalSize<f64> = LogicalSize::new(540.0, 560.0);
+
+fn popup_attributes(title: &str, size: LogicalSize<f64>) -> winit::window::WindowAttributes {
+    let attrs = Window::default_attributes()
+        .with_title(title)
+        .with_visible(false)
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_window_level(WindowLevel::AlwaysOnTop)
+        .with_inner_size(size);
+    #[cfg(target_os = "windows")]
+    let attrs = {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        attrs.with_skip_taskbar(true)
+    };
+    attrs
+}
+
+fn show_popup(window: &Window, list: &Window, size: LogicalSize<f64>) {
+    if window.is_minimized() == Some(true) {
+        window.set_minimized(false);
+    }
+    center_popup(window, list, size);
+    window.set_visible(true);
+    window.focus_window();
+    window.request_redraw();
+}
+
+fn center_popup(window: &Window, list: &Window, size: LogicalSize<f64>) {
+    if let Some((area, scale)) = desktop::area(list, true) {
+        let size = size.to_physical::<i32>(scale);
+        desktop::place(window, area.centered(size.width, size.height));
+    }
+}
+
+fn open_quick(app: &mut TodoApp, window: &Window, list: &Window) {
+    app.set_quick(true);
+    if app.quick_open() {
+        show_popup(window, list, QUICK_SIZE);
+    }
+}
+
+fn dismiss(app: &mut TodoApp, window: &Window) {
+    app.set_quick(false);
+    window.set_visible(false);
+}
+
+fn closing(event: &WindowEvent, popup: &Glass) -> bool {
+    matches!(event, WindowEvent::CloseRequested)
+        || matches!(event, WindowEvent::KeyboardInput { event: key, .. }
+            if key.logical_key == Key::Named(NamedKey::Escape)
+                && key.state.is_pressed() && !popup.ime.composing())
+}
+
+fn window_level(pinned: bool) -> WindowLevel {
+    if pinned {
+        WindowLevel::AlwaysOnTop
+    } else {
+        WindowLevel::Normal
+    }
+}
+
+fn apply_shortcut(
+    shortcuts: &mut Result<shortcut::Shortcuts, String>,
+    text: &str,
+) -> Result<(), Text> {
+    match shortcuts {
+        Ok(shortcuts) => shortcuts.apply(text),
+        Err(_) if text.is_empty() => Ok(()),
+        Err(_) => Err(Text::ShortcutUnavailable),
+    }
+}
+
+fn window_attributes(language: Language, pinned: bool) -> winit::window::WindowAttributes {
+    winit::window::Window::default_attributes()
+        .with_title(language.text(Text::List))
+        .with_inner_size(LIST_SIZE)
+        .with_window_level(window_level(pinned))
+        .with_visible(false)
+        .with_decorations(!cfg!(target_os = "windows"))
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     if std::env::args_os()
@@ -41,118 +136,217 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }));
     let mut shortcuts = shortcut::Shortcuts::new();
-    let saved_shortcut = app.shortcut().to_owned();
-    let result = match &mut shortcuts {
-        Ok(shortcuts) => shortcuts.apply(&saved_shortcut),
-        Err(error) => Err(format!("Global shortcuts unavailable: {error}")),
-    };
-    app.shortcut_result(&saved_shortcut, result);
-    let (window, display) = SimpleWindowBuilder::new()
-        .with_title("Todo Demo")
-        .with_inner_size(860, 560)
-        .build(&event_loop);
-    window.set_min_inner_size(Some(winit::dpi::LogicalSize::new(660.0, 360.0)));
-
-    let mut imgui = imgui::Context::create();
-    imgui.set_ini_filename(None);
-    imgui.style_mut().use_light_colors();
-    imgui.style_mut().window_padding = [20.0, 20.0];
-    imgui.style_mut().frame_padding = [8.0, 6.0];
-    imgui.style_mut().item_spacing = [8.0, 10.0];
-
-    let mut platform = WinitPlatform::new(&mut imgui);
-    platform.attach_window(imgui.io_mut(), &window, HiDpiMode::Default);
-    let scale = platform.hidpi_factor() as f32;
-    fonts::configure(&mut imgui, scale);
-    let mut input_method = ime::InputMethod::install(imgui.io_mut());
-
-    let mut renderer = imgui_glium_renderer::Renderer::new(&mut imgui, &display)?;
-    let mut last_frame = Instant::now();
+    app.restore_shortcut(|text| apply_shortcut(&mut shortcuts, text));
+    let atlas = imgui::SharedFontAtlas::create();
+    let language = app.language();
+    let mut list = Glass::new(
+        &event_loop,
+        window_attributes(language, app.pinned()),
+        atlas.clone(),
+        None,
+    )?;
+    list.window
+        .set_min_inner_size(Some(floating::MIN_LIST_SIZE));
+    let font_scale = Some(list.window.scale_factor() as f32);
+    let mut quick = Glass::new(
+        &event_loop,
+        popup_attributes(language.text(Text::AddTask), QUICK_SIZE),
+        atlas,
+        font_scale,
+    )?;
+    list.window.set_visible(true);
+    let mut floating = floating::Floating::default();
     let mut next_frame = Instant::now();
 
-    // Keep this small demo's window and renderer setup together.
     #[allow(deprecated)]
     event_loop.run(move |event, target| {
-        let forward = match &event {
-            Event::WindowEvent { event, .. } => {
-                if matches!(event, WindowEvent::Ime(_) | WindowEvent::Focused(false)) {
-                    app.reset_task_submission();
+        let now = Instant::now();
+        match &event {
+            Event::UserEvent(id) if shortcuts.as_ref().is_ok_and(|s| s.matches(*id)) => {
+                if app.settings_active() {
+                    list.window.focus_window();
+                } else {
+                    open_quick(&mut app, &quick.window, &list.window);
                 }
-                input_method.handle_event(event, imgui.io_mut())
-            }
-            _ => true,
-        };
-        if forward {
-            platform.handle_event(imgui.io_mut(), &window, &event);
-        }
-        match event {
-            Event::UserEvent(id) => {
-                if shortcuts
-                    .as_ref()
-                    .is_ok_and(|shortcuts| shortcuts.matches(id))
-                {
-                    window.set_minimized(false);
-                    window.focus_window();
-                    app.request_new_task_focus();
-                    window.request_redraw();
-                }
+                next_frame = now;
             }
             Event::AboutToWait => {
-                // Completion countdowns advance even while the window is minimized.
-                app.tick(Instant::now());
-                // Bound redraws so an idle todo window does not spin at full speed.
-                if Instant::now() >= next_frame {
-                    window.request_redraw();
-                    next_frame = Instant::now() + Duration::from_millis(16);
+                if now >= next_frame {
+                    app.tick(now);
+                    floating.tick(&list.window, now, app.settings_active());
+                    let idle_tab = floating
+                        .dock
+                        .as_ref()
+                        .is_some_and(|dock| !dock.showing_list(now) && !dock.animating(now));
+                    if !idle_tab || app.settings_active() {
+                        list.window.request_redraw();
+                    }
+                    if app.quick_open() {
+                        quick.window.request_redraw();
+                    }
+                    let delay = if idle_tab && !app.quick_open() && !app.settings_active() {
+                        250
+                    } else {
+                        16
+                    };
+                    next_frame = now + Duration::from_millis(delay);
                 }
                 target.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(next_frame));
             }
-            Event::WindowEvent { event, .. } => match event {
-                WindowEvent::CloseRequested => target.exit(),
-                WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
-                    display.resize((size.width, size.height));
-                }
-                WindowEvent::RedrawRequested => {
-                    let size = window.inner_size();
-                    if size.width == 0 || size.height == 0 {
+            Event::WindowEvent {
+                window_id,
+                event: e,
+            } => {
+                let is_quick = *window_id == quick.window.id();
+                if is_quick {
+                    if app.quick_open() && closing(e, &quick) {
+                        dismiss(&mut app, &quick.window);
                         return;
                     }
-                    let now = Instant::now();
-                    imgui.io_mut().update_delta_time(now - last_frame);
-                    last_frame = now;
-                    if let Err(error) = platform.prepare_frame(imgui.io_mut(), &window) {
-                        eprintln!("Could not prepare the window: {error}");
-                        target.exit();
+                    quick.handle(&event);
+                    if !app.quick_open() {
                         return;
                     }
-                    let ui = imgui.frame();
-                    app.draw(ui);
-                    input_method.draw_preedit(ui);
-                    if let Some(text) = app.take_shortcut_request() {
-                        let result = match &mut shortcuts {
-                            Ok(shortcuts) => shortcuts.apply(&text),
-                            Err(error) => Err(format!("Global shortcuts unavailable: {error}")),
-                        };
-                        app.shortcut_result(&text, result);
+                    match e {
+                        WindowEvent::ScaleFactorChanged { .. } => {
+                            center_popup(&quick.window, &list.window, QUICK_SIZE);
+                        }
+                        WindowEvent::Focused(false) => {
+                            dismiss(&mut app, &quick.window);
+                            return;
+                        }
+                        WindowEvent::Ime(_) => app.reset_task_submission(),
+                        _ => {}
                     }
-                    platform.prepare_render(ui, &window);
-
-                    let mut frame = display.draw();
-                    frame.clear_color(0.97, 0.97, 0.97, 1.0);
-                    if let Err(error) = renderer.render(&mut frame, imgui.render()) {
-                        eprintln!("Could not render the window: {error}");
-                        target.exit();
+                } else {
+                    if app.settings_active() && closing(e, &list) {
+                        app.set_settings_open(false);
+                        list.window.request_redraw();
+                        return;
                     }
-                    input_method.update_window(&window, imgui.io());
-                    if let Err(error) = frame.finish() {
-                        eprintln!("Could not present the window: {error}");
+                    list.handle(&event);
+                    floating.event(&list.window, e, now);
+                    if floating.dock.is_some()
+                        && matches!(
+                            e,
+                            WindowEvent::CursorEntered { .. } | WindowEvent::CursorMoved { .. }
+                        )
+                    {
+                        next_frame = next_frame.min(now + Duration::from_millis(16));
+                    }
+                    if matches!(e, WindowEvent::CloseRequested) {
                         target.exit();
                     }
                 }
-                _ => {}
-            },
+                if !matches!(e, WindowEvent::RedrawRequested) {
+                    return;
+                }
+                let result = if is_quick {
+                    quick.draw(true, |ui| app.draw_quick(ui))
+                } else {
+                    list.draw(false, |ui| match &floating.dock {
+                        None => app.draw(ui),
+                        Some(dock) => {
+                            let alpha = dock.list_alpha(now);
+                            if alpha > 0.0 {
+                                let _fade = ui.push_style_var(imgui::StyleVar::Alpha(alpha));
+                                app.draw_panel(ui);
+                            }
+                            if alpha < 1.0 {
+                                app.draw_handle(ui, 1.0 - alpha);
+                            }
+                        }
+                    })
+                };
+                if let Err(error) = result {
+                    eprintln!("Could not render window: {error}");
+                    target.exit();
+                    return;
+                }
+                match app.take_window_action() {
+                    Some(WindowAction::Drag) => floating.start_drag(&list.window),
+                    Some(WindowAction::Undock) => floating.undock(&list.window),
+                    Some(WindowAction::QuickAdd) => {
+                        open_quick(&mut app, &quick.window, &list.window)
+                    }
+                    Some(WindowAction::Settings) => {
+                        if app.quick_open() {
+                            quick.window.set_visible(false);
+                        }
+                        floating.pause();
+                        app.set_settings_open(true);
+                    }
+                    Some(WindowAction::CancelSettings) => app.set_settings_open(false),
+                    Some(WindowAction::SaveSettings) => {
+                        app.save_settings(|text| apply_shortcut(&mut shortcuts, text));
+                        list.window.set_title(app.language().text(Text::List));
+                        quick.window.set_title(app.language().text(Text::AddTask));
+                    }
+                    Some(WindowAction::SetPinned(pinned)) => {
+                        list.window.set_window_level(window_level(pinned))
+                    }
+                    Some(WindowAction::Added) => {
+                        dismiss(&mut app, &quick.window);
+                        if let Some(dock) = &mut floating.dock {
+                            dock.reveal_added(now);
+                        }
+                        list.window.request_redraw();
+                    }
+                    Some(WindowAction::Minimize) => {
+                        list.window.set_minimized(true);
+                    }
+                    Some(WindowAction::Close) => target.exit(),
+                    None => {}
+                }
+            }
             _ => {}
         }
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_windows_disables_native_window_decorations() {
+        let attributes = window_attributes(Language::Chinese, true);
+        assert_eq!(attributes.decorations, !cfg!(target_os = "windows"));
+        assert_eq!(attributes.title, "待办事项");
+        assert_eq!(window_attributes(Language::English, false).title, "Tasks");
+    }
+
+    #[test]
+    fn pin_controls_the_main_window_level() {
+        assert_eq!(
+            window_attributes(Language::Chinese, true).window_level,
+            WindowLevel::AlwaysOnTop
+        );
+        assert_eq!(
+            window_attributes(Language::Chinese, false).window_level,
+            WindowLevel::Normal
+        );
+    }
+
+    #[test]
+    fn quick_entry_starts_hidden_without_native_controls_and_fits_small_work_areas() {
+        let area = dock::Rect {
+            x: -900,
+            y: 40,
+            w: 900,
+            h: 650,
+        };
+        let attrs = popup_attributes(Language::English.text(Text::AddTask), QUICK_SIZE);
+        assert!(!attrs.visible && !attrs.decorations && !attrs.resizable);
+        assert_eq!(attrs.inner_size, Some(QUICK_SIZE.into()));
+        for scale in [1.0, 1.5] {
+            let size = QUICK_SIZE.to_physical::<i32>(scale);
+            let rect = area.centered(size.width, size.height);
+            assert_eq!(rect.w, size.width.min(area.w));
+            assert_eq!(rect.h, size.height.min(area.h));
+            assert_eq!(rect.x - area.x, (area.w - rect.w) / 2);
+            assert_eq!(rect.y - area.y, (area.h - rect.h) / 2);
+        }
+    }
 }

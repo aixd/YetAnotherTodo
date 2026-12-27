@@ -84,6 +84,7 @@ unsafe extern "C" fn update_caret(
 
 #[derive(Default)]
 pub struct InputMethod {
+    caret: sys::ImGuiPlatformImeData,
     preedit: String,
     selection: Option<(usize, usize)>,
     composing: bool,
@@ -97,6 +98,16 @@ impl InputMethod {
         CARET.set(sys::ImGuiPlatformImeData::default());
         io.set_platform_ime_data_fn = Some(update_caret);
         Self::default()
+    }
+
+    pub fn composing(&self) -> bool {
+        self.composing
+    }
+
+    // The windows use separate ImGui contexts on the same UI thread.
+    // ImGui only invokes its caret callback when the position changes.
+    pub fn begin_frame(&self) {
+        CARET.set(self.caret);
     }
 
     /// Returns whether imgui-winit-support should receive the event. That
@@ -200,6 +211,7 @@ impl InputMethod {
 
     pub fn update_window(&mut self, window: &Window, io: &Io) {
         let caret = CARET.get();
+        self.caret = caret;
         let allowed = io.want_text_input && !io.app_focus_lost;
         if self.allowed != allowed {
             window.set_ime_allowed(allowed);

@@ -3,15 +3,21 @@
 A small native desktop app for Windows, macOS, and Linux, built with Rust and
 [`imgui`](https://github.com/imgui-rs/imgui-rs), the Dear ImGui Rust bindings.
 Winit creates the window, and Glium renders the interface with OpenGL.
-On Windows, the app launches without a separate command prompt window.
+On Windows, the app uses a custom glass frame without a native title bar
+or separate console. The upper-left icons minimize (−), quit (×), switch
+to Settings (gear) and toggle always-on-top (pin), in that order. The list
+starts pinned each time you launch the app. A blue pin means it stays on top.
+Docking and undocking preserve your choice for the session.
+Drag the background or task text to move the list. Checkboxes, buttons and
+scrollbars retain their normal mouse behavior.
 
-- Type a task, using **Enter** for a new line.
-- Press **Enter twice consecutively** or click **Add** to create it.
-- Check a task to complete it; it disappears after **5 seconds** by default.
+- Press **Ctrl+N** in the list (**Cmd+N** also works on macOS) to add a task.
+- Use **Enter** for a new line. Press **Enter twice** or click **→** to save.
+- Check a task to complete it. It disappears after **5 seconds** by default.
 - Uncheck it before it disappears to keep it.
 - Tasks save locally after each change.
 
-The JSON task file lives in the OS application data directory:
+The JSON task file lives in the OS application data directory.
 
 | OS | File |
 | --- | --- |
@@ -19,20 +25,32 @@ The JSON task file lives in the OS application data directory:
 | macOS | `~/Library/Application Support/rust-todo-demo/tasks.json` |
 | Linux | `$XDG_DATA_HOME/rust-todo-demo/tasks.json` (defaults to `~/.local/share/`) |
 
+## Settings and language
+
+Click the gear in the main or floating list. The gear turns blue and the
+settings form fades in below the same toolbar. The toolbar buttons and its
+drag area stay active. Quick entry pauses until you return to the list.
+
+Preview **简体中文** (default) or **English** under **界面语言 / Language**.
+Click the **green check** at the bottom right to save language, global
+shortcut and completion delay together in `settings.json` next to `tasks.json`.
+The **red ×** at the bottom left, Escape or the gear discards pending changes.
+The × on the **top toolbar** quits the app. Existing task text stays unchanged.
+
 ## Multiline tasks
 
 The task field supports multiple lines and scrolls for longer content. Enter
-inserts a line break; press Enter twice consecutively to submit. The two line
+inserts a line break. Press Enter twice consecutively to submit. The two line
 breaks used to submit are removed, and the editor clears for the next task.
 Existing internal line breaks are preserved in the list and local JSON storage.
 
 Typing, moving the caret, or leaving the field resets the Enter sequence. Holding
-Enter or pasting text with blank lines does not submit. You can also click Add.
+Enter or pasting text with blank lines does not submit. You can also click →.
 
 ## Completion removal delay
 
 In **Settings**, set **Remove completed tasks after (seconds)** and click
-**Save delay** (or press Enter). The default is **5 seconds**; enter a positive
+the green check. The default is **5 seconds**. Enter a positive
 whole number. The saved delay applies to tasks checked afterward. Tasks already
 counting down keep their original delay.
 
@@ -42,14 +60,14 @@ incomplete task. When the countdown ends, its row disappears. There are no
 Delete buttons.
 
 Closing the app during the countdown leaves the completed task removed. If
-saving fails, the row stays visible with an error and **Retry save**; you can
+saving fails, the row stays visible with an error and **Retry save**. You can
 still uncheck it. Completed tasks saved by older versions are removed on startup.
 
 ## Chinese input
 
 Focus the new-task field, switch to your OS's Chinese input method (for example
 Microsoft Pinyin on Windows), and type normally. Select/confirm a candidate to
-insert Chinese text. Press Enter twice afterward or click Add to create the task.
+insert Chinese text. Press Enter twice afterward or click → to create the task.
 Composition text appears near the caret, where the native IME candidate window
 is also positioned. Chinese titles save and reload normally.
 
@@ -61,25 +79,45 @@ Linux/macOS to print the embedded license, or read [OFL.txt](assets/fonts/OFL.tx
 The Windows GUI build does not open a console for command output.
 Text composition uses the input method configured in the operating system.
 
-## Global add-todo shortcut
+## Glass quick entry and global shortcut
 
-The **Settings** pane sits beside the task list. Enter a combination such as
-`Ctrl+Alt+T` in **Add todo shortcut** and click **Apply** (or press Enter).
+In **Settings**, enter a combination such as `Ctrl+Alt+T` under **添加任务的全局快捷键 /
+Global add-task shortcut** and click the green check.
 
-While the app is running, the shortcut restores and activates its window and
-focuses the new-task input, including when you are using another app. Type the
-content and press Enter twice to add the task. Existing draft text is kept until
-you edit it. The shortcut itself does not create a task.
+While the app is running and Settings is closed, the shortcut centers a glass
+bar on the display under the pointer. The bar is 760 × 76 logical pixels,
+limited by the work area. It contains a focused multiline field and a right
+arrow. Press Enter twice or click the arrow to save and dismiss.
+Escape or clicking away hides the editor and keeps the draft for this session.
+If saving fails, the placeholder prompts you to click the arrow to retry.
 
-The setting is saved in `settings.json` next to `tasks.json` and restored on
-startup. It starts disabled; leave the setting blank and Apply to disable it
-again. If the combination is already taken, the pane shows an error and keeps
+The glass surface uses rounded edges, a tinted gradient and highlights.
+Windows clips the window to the same rounded outline as the shader and
+disables system Acrylic and frame shadows to avoid square corners. macOS
+requests native blur. Transparency depends on OS settings and the compositor.
+
+The global shortcut starts disabled. Clear the field and save to disable
+it again. If the combination is already taken, Settings shows an error and keeps
 the previous shortcut active. Use Ctrl, Alt, or Super/Command, optionally with
 Shift, followed by one key.
 
 Global shortcuts are supported on Windows, macOS, and Linux X11. The app uses
 X11 when available on Linux. Native Wayland global shortcuts and window
 activation are not supported by the current backend.
+
+## Floating task list
+
+Drag the task list to within 24 logical pixels of any edge of the display's
+work area and release. The list shrinks into a small floating tab. Move the
+pointer over the tab to expand the list. Check or undo tasks as usual, or
+use the shortcut for quick entry. After a quick save the dock briefly shows the
+updated list. When the pointer leaves, the panel waits 120 ms and slides
+back in 160 ms. Returning during the delay keeps it open. The panel stays
+expanded while you edit settings.
+
+Click **Undock** to restore the full window or drag the panel background
+back into the desktop. Docking lasts for the current session. On Linux, use
+X11 for positioning and edge docking. Native Wayland controls window placement.
 
 ## Run
 
@@ -123,7 +161,7 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 38 tests use temporary directories and do not touch your saved tasks or
+The 69 Linux tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
@@ -134,11 +172,20 @@ rechecking, independent timers, delay settings, old data, and save-error recover
 They advance a supplied monotonic clock without sleeping.
 Multiline tests cover double Enter, held keys, pasted blank lines, caret/selection
 changes, focus resets, Unicode content, and real ImGui entry and persistence.
+Window configuration tests check the platform-specific native decoration setting.
+Quick entry tests cover draft handoff, focus, arrow submission and save retries.
+Headless checks exercise the fixed toolbar, pinning, fades, cursor changes, Ctrl+N,
+language preview, cancellation, failed preference writes and checkbox hit
+areas for multiline, wrapped and completed rows. Geometry tests cover the
+rounded outline from 100% to 200% scaling and popups on small displays.
+An additional Windows-only test checks the native frame style flags.
+Dock tests cover scaling, negative display origins, all four edges, hover
+timing and automatic retraction after adding a task.
 
 Builds and tests have been checked on Linux, and the Windows x64 release has been
 cross-compiled. The user confirmed that the initial Windows demo launches.
-Interactive checks of the global shortcut and Chinese IME on Windows/macOS are
-still pending.
+Interactive checks of the updated shortcut, IME, glass and docking on native
+desktops are still pending.
 
 Feature requests and their status are recorded in [FEATURES.md](FEATURES.md).
 Project decisions and completion notes are recorded in [MEMORY.md](MEMORY.md).

@@ -1,0 +1,300 @@
+use super::{TodoApp, WindowAction};
+use crate::i18n::Text;
+use imgui::{Condition, StyleColor, Ui};
+
+const BLUE: [f32; 4] = [0.13, 0.36, 0.91, 1.0];
+const INK: [f32; 4] = [0.08, 0.14, 0.25, 1.0];
+
+pub(super) fn pointer_on_hover(ui: &Ui) {
+    if ui.is_item_hovered() {
+        ui.set_mouse_cursor(Some(imgui::MouseCursor::Hand));
+    }
+}
+
+pub(super) fn button(ui: &Ui, text: &str) -> bool {
+    let clicked = ui.button(text);
+    pointer_on_hover(ui);
+    clicked
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Gear(bool),
+    Close,
+    Minimize,
+    Pin(bool),
+    Submit,
+}
+
+fn icon_button(ui: &Ui, id: &str, icon: Icon, size: f32) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let clicked = ui.invisible_button(id, [size, size]);
+    let hovered = ui.is_item_hovered();
+    let active = ui.is_item_active();
+    let submit = matches!(icon, Icon::Submit);
+    pointer_on_hover(ui);
+    let center = [x + size / 2.0, y + size / 2.0];
+    let at = |dx: f32, dy: f32| [center[0] + dx, center[1] + dy];
+    let alpha = ui.clone_style().alpha;
+    let fade = |mut c: [f32; 4]| {
+        c[3] *= alpha;
+        c
+    };
+    let fill = match icon {
+        Icon::Submit if active => [0.08, 0.27, 0.81, 1.0],
+        Icon::Submit if hovered => [0.20, 0.45, 0.99, 1.0],
+        Icon::Submit => BLUE,
+        Icon::Pin(true) | Icon::Gear(true) => [0.23, 0.48, 0.99, if hovered { 0.39 } else { 0.23 }],
+        Icon::Close if hovered => [0.91, 0.21, 0.25, 1.0],
+        _ if active => [0.68, 0.82, 1.0, 0.95],
+        _ => [1.0, 1.0, 1.0, if hovered { 0.90 } else { 0.48 }],
+    };
+    let ink = fade(if submit || (hovered && matches!(icon, Icon::Close)) {
+        [1.0; 4]
+    } else if matches!(icon, Icon::Pin(true) | Icon::Gear(true)) {
+        [0.04, 0.27, 0.78, 1.0]
+    } else {
+        INK
+    });
+    let draw = ui.get_window_draw_list();
+    draw.add_circle(center, size / 2.0, fade(fill))
+        .num_segments(40)
+        .filled(true)
+        .build();
+    let stroke = |a, b| draw.add_line(a, b, ink).thickness(2.0).build();
+    match icon {
+        Icon::Gear(_) => {
+            // Trace the teeth and hub directly so the icon needs no symbol font.
+            let mut teeth = Vec::with_capacity(49);
+            for i in 0..8 {
+                for (step, radius) in [
+                    (-0.32, 7.3),
+                    (-0.21, 7.3),
+                    (-0.15, 9.4),
+                    (0.15, 9.4),
+                    (0.21, 7.3),
+                    (0.32, 7.3),
+                ] {
+                    let angle = (i as f32 + step) * std::f32::consts::FRAC_PI_4;
+                    teeth.push(at(radius * angle.cos(), radius * angle.sin()));
+                }
+            }
+            teeth.push(teeth[0]);
+            draw.add_polyline(teeth, ink).thickness(1.6).build();
+            draw.add_circle(center, 3.6, ink).thickness(1.7).build();
+        }
+        Icon::Close => {
+            stroke(at(-5.0, -5.0), at(5.0, 5.0));
+            stroke(at(-5.0, 5.0), at(5.0, -5.0));
+        }
+        Icon::Minimize => stroke(at(-7.0, 0.0), at(7.0, 0.0)),
+        Icon::Pin(pinned) => {
+            let point = |x: f32, y: f32| {
+                if pinned {
+                    at(x, y)
+                } else {
+                    at(0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y)
+                }
+            };
+            stroke(point(-5.5, -8.0), point(5.5, -8.0));
+            draw.add_polyline(
+                vec![
+                    point(-3.7, -8.0),
+                    point(-3.7, -1.0),
+                    point(-6.7, 2.5),
+                    point(6.7, 2.5),
+                    point(3.7, -1.0),
+                    point(3.7, -8.0),
+                ],
+                ink,
+            )
+            .thickness(1.9)
+            .build();
+            stroke(point(0.0, 2.5), point(0.0, 9.0));
+        }
+        Icon::Submit => {
+            stroke(at(-9.0, 0.0), at(8.0, 0.0));
+            draw.add_polyline(vec![at(1.0, -7.0), at(8.0, 0.0), at(1.0, 7.0)], ink)
+                .thickness(2.2)
+                .build();
+        }
+    }
+    clicked
+}
+
+const ACTION_HEIGHT: f32 = 44.0;
+
+fn settings_button(ui: &Ui, width: f32, save: bool) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let id = if save {
+        "##save-settings"
+    } else {
+        "##cancel-settings"
+    };
+    let clicked = ui.invisible_button(id, [width, ACTION_HEIGHT]);
+    pointer_on_hover(ui);
+    let opacity = if ui.is_item_active() {
+        0.60
+    } else if ui.is_item_hovered() {
+        0.46
+    } else {
+        0.32
+    };
+    let alpha = ui.clone_style().alpha;
+    let (fill, ink) = if save {
+        (
+            [0.08, 0.78, 0.43, opacity * alpha],
+            [0.0, 0.34, 0.21, alpha],
+        )
+    } else {
+        (
+            [1.0, 0.23, 0.30, opacity * alpha],
+            [0.68, 0.06, 0.15, alpha],
+        )
+    };
+    let draw = ui.get_window_draw_list();
+    draw.add_rect([x, y], [x + width, y + ACTION_HEIGHT], fill)
+        .rounding(15.0)
+        .filled(true)
+        .build();
+    let at = |dx, dy| [x + width * 0.5 + dx, y + ACTION_HEIGHT * 0.5 + dy];
+    if save {
+        draw.add_polyline(vec![at(-8.0, 0.0), at(-2.5, 5.5), at(8.0, -6.0)], ink)
+            .thickness(2.6)
+            .build();
+    } else {
+        for dx in [-6.0, 6.0] {
+            draw.add_line(at(dx, -6.0), at(-dx, 6.0), ink)
+                .thickness(2.5)
+                .build();
+        }
+    }
+    clicked
+}
+
+impl TodoApp {
+    pub(super) fn heading(&mut self, ui: &Ui, compact: bool) {
+        let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+        if icon_button(ui, "##minimize", Icon::Minimize, 34.0) {
+            self.window_action = Some(WindowAction::Minimize);
+        }
+        ui.same_line();
+        if icon_button(ui, "##quit", Icon::Close, 34.0) {
+            self.window_action = Some(WindowAction::Close);
+        }
+        ui.same_line();
+        if icon_button(ui, "##settings", Icon::Gear(self.settings_open), 34.0) {
+            self.window_action = Some(if self.settings_open {
+                WindowAction::CancelSettings
+            } else {
+                WindowAction::Settings
+            });
+        }
+        ui.same_line();
+        if icon_button(ui, "##pin", Icon::Pin(self.pinned), 34.0) {
+            self.pinned = !self.pinned;
+            self.window_action = Some(WindowAction::SetPinned(self.pinned));
+        }
+        if compact {
+            let label = self.language().text(Text::Undock);
+            let width = ui.calc_text_size(label)[0] + 24.0;
+            ui.same_line_with_pos(right - width);
+            if ui.button_with_size(label, [width, 34.0]) {
+                self.window_action = Some(WindowAction::Undock);
+            }
+            pointer_on_hover(ui);
+        }
+    }
+
+    pub fn draw_panel(&mut self, ui: &Ui) {
+        self.list_window(ui, true);
+    }
+
+    pub fn draw_handle(&self, ui: &Ui, opacity: f32) {
+        let [w, h] = ui.io().display_size;
+        let c = [w * 0.5, h * 0.5];
+        let draw = ui.get_foreground_draw_list();
+        let axis = if w < h { [0.0, 1.0] } else { [1.0, 0.0] };
+        let point = |d: f32| [c[0] + d * axis[0], c[1] + d * axis[1]];
+        let mut color = BLUE;
+        color[3] = opacity;
+        draw.add_line(point(-17.0), point(17.0), color)
+            .thickness(4.0)
+            .build();
+        for offset in [-17.0, 17.0] {
+            draw.add_circle(point(offset), 2.0, color)
+                .filled(true)
+                .build();
+        }
+    }
+
+    pub(super) fn settings_page(&mut self, ui: &Ui) {
+        let lang = self.language_draft;
+        let [width, height] = ui.content_region_avail();
+        let [gap, spacing] = ui.clone_style().item_spacing;
+        let error = self.settings_error.map(|key| lang.text(key));
+        let error_height = error.map_or(0.0, |text| {
+            ui.calc_text_size_with_opts(text, false, width)[1] + spacing
+        });
+        // Only the fields scroll, so Save and Cancel stay reachable in the dock.
+        let fields = (height - ACTION_HEIGHT - spacing - error_height).max(1.0);
+        ui.child_window("preferences")
+            .size([0.0, fields])
+            .build(|| self.settings_fields(ui));
+        if let Some(error) = error {
+            let _color = ui.push_style_color(StyleColor::Text, [0.72, 0.12, 0.16, 1.0]);
+            ui.text_wrapped(error);
+        }
+        let half = (width - gap) / 2.0;
+        if settings_button(ui, half, false) {
+            self.window_action = Some(WindowAction::CancelSettings);
+        }
+        ui.same_line();
+        if settings_button(ui, half, true) {
+            self.window_action = Some(WindowAction::SaveSettings);
+        }
+    }
+
+    pub fn draw_quick(&mut self, ui: &Ui) {
+        use imgui::StyleVar;
+        let [w, h] = ui.io().display_size;
+        let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
+        let _frame = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
+        ui.window("##quick-entry")
+            .position([0.0, 0.0], Condition::Always)
+            .size([w, h], Condition::Always)
+            .no_decoration()
+            .movable(false)
+            .build(|| {
+                const BUTTON: f32 = 40.0;
+                let arrow_x = w - BUTTON - 16.0;
+                let lines = self.draft.split('\n').take(3).count() as f32;
+                let text_height = ui.text_line_height() * lines;
+                let inset = ((h - text_height) * 0.5 - 7.0).max(2.0).floor();
+                ui.set_cursor_pos([12.0, inset]);
+                let content = {
+                    let _disabled = ui.begin_disabled(self.retry_quick);
+                    self.editor(ui, [(arrow_x - 20.0).max(32.0), h - 2.0 * inset])
+                };
+                if self.draft.is_empty() {
+                    let (color, hint) = if self.retry_quick {
+                        (
+                            [0.68, 0.12, 0.14, 1.0],
+                            self.language().text(Text::RetryEntry),
+                        )
+                    } else {
+                        (
+                            [0.28, 0.36, 0.48, 0.90],
+                            self.language().text(Text::Placeholder),
+                        )
+                    };
+                    ui.get_window_draw_list()
+                        .add_text([25.0, inset + 7.0], color, hint);
+                }
+                ui.set_cursor_pos([arrow_x, (h - BUTTON) / 2.0]);
+                let add = icon_button(ui, "##submit", Icon::Submit, BUTTON);
+                self.submit_quick(content, add);
+            });
+    }
+}

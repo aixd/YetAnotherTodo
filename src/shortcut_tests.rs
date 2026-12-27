@@ -1,4 +1,5 @@
 use super::{HotKey, Registration, Shortcuts, parse_shortcut};
+use crate::i18n::Text;
 use std::{
     cell::{Cell, RefCell},
     collections::HashSet,
@@ -49,7 +50,11 @@ fn validates_shortcuts_without_grabbing_plain_typing_keys() {
     assert!(parse_shortcut("Ctrl+Shift+N").unwrap().is_some());
     assert!(parse_shortcut("  ").unwrap().is_none());
     for invalid in ["T", "Shift+T", "Ctrl+Alt", "Ctrl+Alt+NotAKey"] {
-        assert!(parse_shortcut(invalid).is_err(), "accepted {invalid}");
+        assert_eq!(
+            parse_shortcut(invalid),
+            Err(Text::InvalidShortcut),
+            "accepted {invalid}"
+        );
     }
 }
 
@@ -77,8 +82,11 @@ fn failed_replacement_or_invalid_input_keeps_the_previous_shortcut() {
     let mut shortcuts = manager(&fake);
     shortcuts.apply("Ctrl+Alt+T").unwrap();
     fake.fail_register.set(Some(id("Ctrl+Shift+N")));
-    assert!(shortcuts.apply("Ctrl+Shift+N").is_err());
-    assert!(shortcuts.apply("not a shortcut").is_err());
+    assert_eq!(shortcuts.apply("Ctrl+Shift+N"), Err(Text::ShortcutInUse));
+    assert_eq!(
+        shortcuts.apply("not a shortcut"),
+        Err(Text::InvalidShortcut)
+    );
     assert!(shortcuts.matches(id("Ctrl+Alt+T")));
     assert_eq!(fake.registered.borrow().len(), 1);
 }
@@ -101,7 +109,10 @@ fn failed_unregistration_rolls_back_the_candidate() {
     let mut shortcuts = manager(&fake);
     shortcuts.apply("Ctrl+Alt+T").unwrap();
     fake.fail_unregister.set(Some(id("Ctrl+Alt+T")));
-    assert!(shortcuts.apply("Ctrl+Shift+N").is_err());
+    assert_eq!(
+        shortcuts.apply("Ctrl+Shift+N"),
+        Err(Text::ShortcutReleaseFailed)
+    );
     assert!(shortcuts.matches(id("Ctrl+Alt+T")));
     assert_eq!(*fake.registered.borrow(), HashSet::from([id("Ctrl+Alt+T")]));
     fake.fail_unregister.set(None);

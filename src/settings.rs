@@ -1,9 +1,11 @@
+use crate::i18n::Language;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, io, path::Path};
 
 #[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
+    pub language: Language,
     pub add_todo_shortcut: String,
     pub completion_delay_secs: u32,
 }
@@ -11,6 +13,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            language: Language::default(),
             add_todo_shortcut: String::new(),
             completion_delay_secs: 5,
         }
