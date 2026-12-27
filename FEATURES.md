@@ -2,6 +2,7 @@
 
 This document tracks the user's requested features and the existing demo.
 Keep it updated when new features are requested or implemented.
+Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 
 ## Product requirements
 
@@ -221,7 +222,8 @@ The user requested multiline task content and double Enter to submit.
 ## Development requirements
 
 - Include unit tests.
-- Track the project in Git and use Conventional Commits.
+- Commit each completed, verified change locally using Conventional Commits.
+  Include the commit hash in the handoff. Push only with user authorization.
 - Record project decisions in `MEMORY.md` and feature requests in this file.
 - When the user is away, record routine decisions and defer questions until the
   requested work is complete.

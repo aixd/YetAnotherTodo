@@ -1,5 +1,7 @@
 # Rust Todo Demo
 
+Contributors and agents should follow the [development and delivery SOP](SOP.md).
+
 A small native desktop app for Windows, macOS, and Linux, built with Rust and
 [`imgui`](https://github.com/imgui-rs/imgui-rs), the Dear ImGui Rust bindings.
 Winit creates the window, and Glium renders the interface with OpenGL.

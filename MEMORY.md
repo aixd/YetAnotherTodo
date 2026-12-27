@@ -1,5 +1,8 @@
 # Project memory
 
+Start with the [agent handoff and delivery SOP](SOP.md). The user expects
+agents to commit each completed, verified change locally without a reminder.
+
 ## User requirements
 
 - Build a brief Rust desktop todo demo for Windows, macOS, and Linux.
@@ -16,6 +19,18 @@
   implementation status.
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
+
+## Agent handoff workflow
+
+- The previous UI work was left uncommitted until the user asked. The
+  contributor guide and application changes were committed as `099a96d`
+  and `c026d51`. Future agents should verify the commit and working tree
+  before handing off, and report the commit hash.
+- The repository now keeps the procedure in `SOP.md`, linked from the README,
+  feature record and project memory. This documentation-only change preserves
+  the existing contributor guide.
+- Verified local links in all four updated Markdown files and checked the
+  two historical commit IDs against Git. No application files changed.
 
 ## Current inline Settings, pin and glass frame
 
