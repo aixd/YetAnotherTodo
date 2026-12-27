@@ -11,6 +11,7 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Rust desktop todo app | Implemented |
 | Dear ImGui Rust bindings | Implemented |
 | Cross-platform source for Windows, macOS, and Linux | Implemented; native macOS runtime validation pending |
+| GitHub Actions CI for Linux, Windows and macOS | Workflow added with tests, release builds and downloadable artifacts |
 | Windows x64 executable | Built and delivered; user reports the app launches |
 | Brief demo with a small feature set | Ongoing constraint |
 | Switch to Settings inside the list with a fade | Implemented, replaces the separate Settings window |

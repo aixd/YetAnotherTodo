@@ -20,6 +20,19 @@ agents to commit each completed, verified change locally without a reminder.
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## GitHub Actions CI
+
+- The user requested a GitHub CI workflow and a real build. Use native
+  GitHub-hosted Linux, Windows and macOS runners with stable Rust. Run
+  Clippy, headless release tests and release builds against `Cargo.lock`.
+  Check formatting on Linux. Keep the matrix running if one platform fails.
+- Run on pull requests, manual dispatch and pushes to `main` except Markdown-only
+  updates. Limit repository permissions to read-only contents. Cache Cargo
+  downloads and keep each executable and its licenses available for 14 days.
+- Local validation passed for formatting, Clippy, all 69 Linux release tests,
+  both Linux and Windows GNU builds and the Windows GNU test build. Verified
+  both packaging paths locally, including license copies and Unix permissions.
+
 ## Agent handoff workflow
 
 - The previous UI work was left uncommitted until the user asked. The
@@ -402,7 +415,7 @@ agents to commit each completed, verified change locally without a reminder.
 - Verified the PE executable is x86-64 using MinGW's `objdump`.
 - `.cargo/config.toml` enables static C++ runtime linking for this target.
   Inspected imports: only Windows system DLLs remain; no MinGW DLLs are needed.
-- The current Windows executable has SHA-256
+- The Windows executable built for the inline Settings revision had SHA-256
   `adf1ab8548b4ed8039d6c36d110445fc716388dccca9625f05f4261d6406628d`.
 - The user reports that the delivered app launches successfully. Agent-side
   Windows execution has not been tested; no Wine is installed.

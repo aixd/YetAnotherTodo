@@ -1,5 +1,7 @@
 # Rust Todo Demo
 
+[![CI](https://github.com/aixd/YetAnotherTodo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/aixd/YetAnotherTodo/actions/workflows/ci.yml)
+
 Contributors and agents should follow the [development and delivery SOP](SOP.md).
 
 A small native desktop app for Windows, macOS, and Linux, built with Rust and
@@ -142,6 +144,20 @@ Windows requires the C++ build tools used by Rust's MSVC toolchain. macOS requir
 the Xcode command line tools (`xcode-select --install`).
 
 The window requires an OpenGL 3.3 compatible driver (OpenGL 3.2 on macOS).
+
+## GitHub Actions builds
+
+[CI](https://github.com/aixd/YetAnotherTodo/actions/workflows/ci.yml) runs on
+pull requests, pushes to `main` that change more than Markdown, and manual
+**Run workflow** requests. Each Linux, Windows and macOS runner lints the
+code, runs headless tests and builds a release executable using stable Rust
+and `Cargo.lock`. Linux also checks formatting.
+
+Open a run and download the artifact for your OS and architecture under
+**Artifacts**. Builds are retained for 14 days. Extract the ZIP and run
+`todo-demo.exe` on Windows. On Linux and macOS, extract `todo-demo.tar.gz`
+with `tar -xzf todo-demo.tar.gz`, then run `./todo-demo`. Each download
+includes the project and font licenses.
 
 ## Cross-compile Windows x64 from Linux
 
