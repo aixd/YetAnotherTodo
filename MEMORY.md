@@ -32,6 +32,11 @@ agents to commit each completed, verified change locally without a reminder.
 - Local validation passed for formatting, Clippy, all 69 Linux release tests,
   both Linux and Windows GNU builds and the Windows GNU test build. Verified
   both packaging paths locally, including license copies and Unix permissions.
+- The [first run](https://github.com/aixd/YetAnotherTodo/actions/runs/52138101438)
+  failed at Clippy on Linux and Windows. Rust 1.101.0 reproduced
+  `clippy::items_after_test_module` locally. Moved the IME tests to the end
+  of `src/ime.rs`, preserving their contents and keeping warnings fatal.
+  Both Rust 1.99.1 and 1.101.0 passed the 69 Linux release tests afterward.
 
 ## Agent handoff workflow
 

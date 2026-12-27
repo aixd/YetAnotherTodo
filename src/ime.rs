@@ -13,67 +13,6 @@ thread_local! {
     static CARET: Cell<sys::ImGuiPlatformImeData> = Cell::default();
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn composition_owns_editing_keys_but_does_not_leave_stuck_keys() {
-        let mut input = InputMethod {
-            preedit: "zhong wen".into(),
-            composing: true,
-            ..Default::default()
-        };
-        for key in [
-            Key::Character("a".into()),
-            Key::Named(NamedKey::Space),
-            Key::Named(NamedKey::Backspace),
-            Key::Named(NamedKey::ArrowLeft),
-            Key::Named(NamedKey::Escape),
-        ] {
-            assert!(!input.forward_key(&key, ElementState::Pressed));
-            assert!(input.forward_key(&key, ElementState::Released));
-        }
-        input.finish_frame();
-        assert!(input.composing);
-    }
-
-    #[test]
-    fn committing_guards_enter_and_its_repeats_until_release() {
-        let mut input = InputMethod {
-            committed_this_frame: true,
-            ..Default::default()
-        };
-        let enter = Key::Named(NamedKey::Enter);
-        assert!(!input.forward_key(&enter, ElementState::Pressed));
-        input.finish_frame();
-        assert!(!input.forward_key(&enter, ElementState::Pressed));
-        // Ordinary typing can resume immediately after the commit.
-        assert!(input.forward_key(&Key::Character("x".into()), ElementState::Pressed));
-        assert!(input.forward_key(&enter, ElementState::Released));
-        assert!(input.forward_key(&enter, ElementState::Pressed));
-    }
-
-    #[test]
-    fn canceled_composition_and_focus_loss_restore_normal_typing() {
-        let mut input = InputMethod {
-            composing: true,
-            ..Default::default()
-        };
-        input.finish_frame(); // Empty/canceled preedit ends at the frame boundary.
-        assert!(input.forward_key(&Key::Named(NamedKey::Enter), ElementState::Pressed));
-        input.preedit = "拼音".into();
-        input.selection = Some((0, 3));
-        input.composing = true;
-        input.enter_consumed = true;
-        input.committed_this_frame = true;
-        input.clear(); // Same reset as losing window focus or leaving text input.
-        assert!(input.preedit.is_empty());
-        assert!(input.selection.is_none());
-        assert!(input.forward_key(&Key::Named(NamedKey::Enter), ElementState::Pressed));
-    }
-}
-
 unsafe extern "C" fn update_caret(
     _viewport: *mut sys::ImGuiViewport,
     data: *mut sys::ImGuiPlatformImeData,
@@ -239,5 +178,66 @@ impl InputMethod {
         self.composing = false;
         self.committed_this_frame = false;
         self.enter_consumed = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn composition_owns_editing_keys_but_does_not_leave_stuck_keys() {
+        let mut input = InputMethod {
+            preedit: "zhong wen".into(),
+            composing: true,
+            ..Default::default()
+        };
+        for key in [
+            Key::Character("a".into()),
+            Key::Named(NamedKey::Space),
+            Key::Named(NamedKey::Backspace),
+            Key::Named(NamedKey::ArrowLeft),
+            Key::Named(NamedKey::Escape),
+        ] {
+            assert!(!input.forward_key(&key, ElementState::Pressed));
+            assert!(input.forward_key(&key, ElementState::Released));
+        }
+        input.finish_frame();
+        assert!(input.composing);
+    }
+
+    #[test]
+    fn committing_guards_enter_and_its_repeats_until_release() {
+        let mut input = InputMethod {
+            committed_this_frame: true,
+            ..Default::default()
+        };
+        let enter = Key::Named(NamedKey::Enter);
+        assert!(!input.forward_key(&enter, ElementState::Pressed));
+        input.finish_frame();
+        assert!(!input.forward_key(&enter, ElementState::Pressed));
+        // Ordinary typing can resume immediately after the commit.
+        assert!(input.forward_key(&Key::Character("x".into()), ElementState::Pressed));
+        assert!(input.forward_key(&enter, ElementState::Released));
+        assert!(input.forward_key(&enter, ElementState::Pressed));
+    }
+
+    #[test]
+    fn canceled_composition_and_focus_loss_restore_normal_typing() {
+        let mut input = InputMethod {
+            composing: true,
+            ..Default::default()
+        };
+        input.finish_frame(); // Empty/canceled preedit ends at the frame boundary.
+        assert!(input.forward_key(&Key::Named(NamedKey::Enter), ElementState::Pressed));
+        input.preedit = "拼音".into();
+        input.selection = Some((0, 3));
+        input.composing = true;
+        input.enter_consumed = true;
+        input.committed_this_frame = true;
+        input.clear(); // Same reset as losing window focus or leaving text input.
+        assert!(input.preedit.is_empty());
+        assert!(input.selection.is_none());
+        assert!(input.forward_key(&Key::Named(NamedKey::Enter), ElementState::Pressed));
     }
 }
