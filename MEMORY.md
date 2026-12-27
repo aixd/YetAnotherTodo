@@ -24,8 +24,8 @@ agents to commit each completed, verified change locally without a reminder.
 
 - The user requested a GitHub CI workflow and a real build. Limit hosted
   runners to Linux and Windows to control costs. Build macOS locally only.
-  Use stable Rust and run
-  Clippy, headless release tests and release builds against `Cargo.lock`.
+  Use stable Rust for Clippy, headless release tests and release builds
+  against `Cargo.lock`.
   Check formatting on Linux. Keep the matrix running if one platform fails.
 - Run on pull requests, manual dispatch and pushes to `main` except Markdown-only
   updates. Limit repository permissions to read-only contents. Cache Cargo
@@ -38,6 +38,12 @@ agents to commit each completed, verified change locally without a reminder.
   `clippy::items_after_test_module` locally. Moved the IME tests to the end
   of `src/ime.rs`, preserving their contents and keeping warnings fatal.
   Both Rust 1.99.1 and 1.101.0 passed the 69 Linux release tests afterward.
+- The [three-platform run](https://github.com/aixd/YetAnotherTodo/actions/runs/52139400113)
+  finished successfully. The macOS job had started before the request to
+  remove it took effect. Commit `484fcd2` removed macOS from all CI triggers.
+- The [next run](https://github.com/aixd/YetAnotherTodo/actions/runs/52141011267)
+  passed on Windows and Linux and uploaded both x64 release artifacts.
+  GitHub scheduled only those two jobs. The tests ran without a desktop.
 
 ## Agent handoff workflow
 

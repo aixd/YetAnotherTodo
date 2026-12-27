@@ -149,9 +149,10 @@ The window requires an OpenGL 3.3 compatible driver (OpenGL 3.2 on macOS).
 
 [CI](https://github.com/aixd/YetAnotherTodo/actions/workflows/ci.yml) runs on
 pull requests, pushes to `main` that change more than Markdown, and manual
-**Run workflow** requests. Each Linux and Windows runner lints the
-code, runs headless tests and builds a release executable using stable Rust
-and `Cargo.lock`. Linux also checks formatting.
+**Run workflow** requests. Linux and Windows runners lint the code, run
+headless tests and build release executables using stable Rust and
+`Cargo.lock`. Linux also checks formatting. For macOS, build locally with
+`cargo build --release --locked`.
 
 Open a run and download the artifact for your OS and architecture under
 **Artifacts**. Builds are retained for 14 days. Extract the ZIP and run
@@ -200,10 +201,9 @@ An additional Windows-only test checks the native frame style flags.
 Dock tests cover scaling, negative display origins, all four edges, hover
 timing and automatic retraction after adding a task.
 
-Builds and tests have been checked on Linux, and the Windows x64 release has been
-cross-compiled. The user confirmed that the initial Windows demo launches.
-Interactive checks of the updated shortcut, IME, glass and docking on native
-desktops are still pending.
+Headless tests run on Linux and Windows in CI. The user confirmed that the
+initial Windows demo launches. Interactive checks of the updated shortcut,
+IME, glass and docking on native desktops are still pending.
 
 Feature requests and their status are recorded in [FEATURES.md](FEATURES.md).
 Project decisions and completion notes are recorded in [MEMORY.md](MEMORY.md).
