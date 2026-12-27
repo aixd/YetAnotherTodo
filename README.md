@@ -12,16 +12,16 @@ or separate console. The upper-left icons minimize (−), quit (×), switch
 to Settings (gear) and toggle always-on-top (pin), in that order. The list
 starts pinned each time you launch the app. A blue pin means it stays on top.
 Docking and undocking preserve your choice for the session.
-Drag the background or task text to move the list. Checkboxes, buttons and
-scrollbars retain their normal mouse behavior.
+Drag the background or task text to move the list. Buttons and scrollbars
+retain their normal mouse behavior.
 
 - Press **Ctrl+N** in the list (**Cmd+N** also works on macOS) to add a task.
-- Use **Enter** for a new line. Press **Enter twice** or click **→** to save.
+- Press **Enter** once in a blank editor to close it. With text, use **Enter**
+  for a new line. Press **Enter twice** or click **→** to save.
 - Double-click task text in either list to copy the full task to the system
-  clipboard, including line breaks.
-- Check a task to complete it. A darker fill advances from left to right over
-  **5 seconds** by default. Uncheck the task before the fill reaches the end
-  to keep it.
+  clipboard, including line breaks. The copied row flashes twice.
+- Hold the left mouse button on a task for **1.5 seconds** to delete it.
+  Release early or drag to cancel.
 - Tasks save locally after each change.
 
 The JSON task file lives in the OS application data directory.
@@ -39,8 +39,8 @@ settings form fades in below the same toolbar. The toolbar buttons and its
 drag area stay active. Quick entry pauses until you return to the list.
 
 Preview **简体中文** (default) or **English** under **界面语言 / Language**.
-Click the **green check** at the bottom right to save language, global
-shortcut and completion delay together in `settings.json` next to `tasks.json`.
+Click the **green check** at the bottom right to save the language and global
+shortcut in `settings.json` next to `tasks.json`.
 The **red ×** at the bottom left, Escape or the gear discards pending changes.
 The × on the **top toolbar** quits the app. Existing task text stays unchanged.
 
@@ -54,21 +54,15 @@ Existing internal line breaks are preserved in the list and local JSON storage.
 Typing, moving the caret, or leaving the field resets the Enter sequence. Holding
 Enter or pasting text with blank lines does not submit. You can also click →.
 
-## Completion removal delay
+## Hold to delete
 
-In **Settings**, set **Remove completed tasks after (seconds)** and click
-the green check. The default is **5 seconds**. Enter a positive
-whole number. The saved delay applies to tasks checked afterward. Tasks already
-counting down keep their original delay.
+The row fills from left to right as you hold. Releasing early, leaving the row,
+scrolling or moving the window cancels the hold and leaves the saved task intact.
+After 1.5 seconds the task leaves `tasks.json`. The row shatters and the gap
+closes over 360 ms. Continuing to hold does not delete the next task.
 
-A checked task leaves `tasks.json` immediately. Its row stays the same height
-as the background fills. Unchecking restores the task in its original position.
-When the fill reaches the right edge, the row shatters and the remaining tasks
-slide together over 360 ms.
-
-Closing the app during the countdown leaves the completed task removed. If
-saving fails, the row stays visible with an error and **Retry save**. You can
-still uncheck it. Completed tasks saved by older versions are removed on startup.
+If saving fails, the row stays visible with an error and **Retry save**.
+The older completion delay setting has no effect on the hold duration.
 
 ## Chinese input
 
@@ -92,7 +86,7 @@ In **Settings**, enter a combination such as `Ctrl+Alt+T` under **添加任务�
 Global add-task shortcut** and click the green check.
 
 While the app is running and Settings is closed, the shortcut centers a glass
-bar on the display under the pointer. The bar spans about two thirds of the
+bar on the display under the pointer. The bar spans 60% of the
 available width and is 76 logical pixels tall. On narrow displays, it keeps
 at least 360 logical pixels of width when space permits. It contains a focused
 multiline field and a right arrow. Press Enter twice or click the arrow to
@@ -118,7 +112,7 @@ activation are not supported by the current backend.
 
 Drag the task list to within 24 logical pixels of any edge of the display's
 work area and release. The list shrinks into a small floating tab. Move the
-pointer over the tab to expand the list. Check or undo tasks as usual, or
+pointer over the tab to expand the list. Copy or hold to delete tasks, or
 use the shortcut for quick entry. After a quick save the dock briefly shows the
 updated list. When the pointer leaves, the panel waits 120 ms and slides
 back in 160 ms. Returning during the delay keeps it open. The panel stays
@@ -191,17 +185,17 @@ data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
 window. They also verify Chinese glyph coverage, IME composition/confirmation,
 Chinese text entry and persistence, cancellation, and composition key handling.
-Completion tests cover immediate JSON removal, fill and shatter timing, undo,
-rechecking, independent timers, delay settings, old data, and save-error recovery.
+Deletion tests cover the 1.5-second threshold, early releases, movement, scrolling,
+row identity, shatter timing, legacy settings and recovery from save errors.
 They advance a supplied monotonic clock without sleeping.
-Clipboard tests use an in-memory backend to check double-clicks in both lists.
+Clipboard tests simulate successful and failed writes and verify both flashes.
 Multiline tests cover double Enter, held keys, pasted blank lines, caret/selection
 changes, focus resets, Unicode content, and real ImGui entry and persistence.
 Window configuration tests check the platform-specific native decoration setting.
-Quick entry tests cover draft handoff, focus, arrow submission and save retries.
+Quick entry tests cover blank Enter, draft handoff, focus, arrow submission and save retries.
 Headless checks exercise the fixed toolbar, pinning, fades, cursor changes, Ctrl+N,
-language preview, cancellation, failed preference writes and checkbox hit
-areas for multiline, wrapped and completed rows. Geometry tests cover the
+language preview, cancellation, failed preference writes and gestures on
+multiline and wrapped rows. Geometry tests cover the
 rounded outline from 100% to 200% scaling and popup placement on small,
 high-DPI and secondary displays.
 An additional Windows-only test checks the native frame style flags.

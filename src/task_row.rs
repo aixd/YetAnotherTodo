@@ -1,53 +1,54 @@
-use super::{Task, panels};
-use imgui::{MouseButton, StyleColor, StyleVar, Ui};
+use super::Task;
+use imgui::{StyleVar, Ui};
 use std::time::{Duration, Instant};
 
 pub(super) const SHATTER: Duration = Duration::from_millis(360);
-const PAD: f32 = 4.0;
+const COPY_FLASH: Duration = Duration::from_millis(560);
+const PAD: f32 = 8.0;
 const LETTER_FADE_END: f32 = 0.48;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Phase {
     Idle,
+    Flash(f32),
     Filling(f32),
     Breaking(f32),
     Gone,
 }
 
-pub(super) enum RowAction {
-    Toggle(bool),
-    Press,
-}
-
 impl Task {
     pub(super) fn phase(&self, now: Instant) -> Phase {
-        let Some((start, delay)) = self.removal else {
-            return Phase::Idle;
-        };
-        let elapsed = now.saturating_duration_since(start);
-        if elapsed < delay {
-            Phase::Filling(elapsed.div_duration_f32(delay))
-        } else if elapsed < delay + SHATTER {
-            Phase::Breaking((elapsed - delay).div_duration_f32(SHATTER))
-        } else {
-            Phase::Gone
+        if let Some(start) = self.removed_at {
+            let elapsed = now.saturating_duration_since(start);
+            return if elapsed < SHATTER {
+                Phase::Breaking(elapsed.div_duration_f32(SHATTER))
+            } else {
+                Phase::Gone
+            };
         }
+        if let Some(start) = self.copied_at {
+            let elapsed = now.saturating_duration_since(start);
+            if elapsed < COPY_FLASH {
+                // Squaring a single sine period gives two soft pulses.
+                let angle = std::f32::consts::TAU * elapsed.div_duration_f32(COPY_FLASH);
+                return Phase::Flash(angle.sin().powi(2));
+            }
+        }
+        Phase::Idle
     }
 
-    pub(super) fn draw_row(&self, ui: &Ui, phase: Phase, divider: bool) -> Option<RowAction> {
+    pub(super) fn draw_row(&self, ui: &Ui, phase: Phase, divider: bool) -> bool {
         if phase == Phase::Gone {
-            return None;
+            return false;
         }
         let _id = ui.push_id_usize(self.id);
         let style = ui.clone_style();
         let [gap, spacing] = style.item_spacing;
         let origin @ [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0].max(1.0);
-        let box_size = ui.frame_height();
-        let indent = PAD + box_size + gap;
-        let wrap = (width - indent - PAD).max(1.0);
+        let wrap = (width - 2.0 * PAD).max(1.0);
         let text_height = ui.calc_text_size_with_opts(&self.title, false, wrap)[1];
-        let height = box_size.max(text_height) + 2.0 * PAD;
+        let height = (text_height + 2.0 * PAD).max(40.0);
         let end = [x + width, y + height];
         let t = match phase {
             Phase::Breaking(t) => t,
@@ -56,7 +57,7 @@ impl Task {
         // Close the space only after the letters have dispersed.
         let collapse = ((t - LETTER_FADE_END) / (1.0 - LETTER_FADE_END)).max(0.0);
         let space = 1.0 - collapse * collapse * (3.0 - 2.0 * collapse);
-        let mut action = None;
+        let mut hovered = false;
         if ui.is_rect_visible([x, y - spacing], end) {
             if divider {
                 let mid = y - spacing / 2.0;
@@ -69,6 +70,17 @@ impl Task {
                     .build();
             }
             match phase {
+                Phase::Flash(intensity) => {
+                    ui.get_window_draw_list()
+                        .add_rect(
+                            origin,
+                            end,
+                            [0.24, 0.52, 1.0, 0.20 * intensity * style.alpha],
+                        )
+                        .rounding(11.0)
+                        .filled(true)
+                        .build();
+                }
                 Phase::Filling(fraction) => {
                     let draw = ui.get_window_draw_list();
                     draw.with_clip_rect_intersect(origin, [x + width * fraction, end[1]], || {
@@ -83,42 +95,28 @@ impl Task {
             }
 
             if t < LETTER_FADE_END {
-                let breaking = matches!(phase, Phase::Breaking(_));
                 let _fade =
                     ui.push_style_var(StyleVar::Alpha(style.alpha * (1.0 - t / LETTER_FADE_END)));
-                ui.set_cursor_screen_pos([x + PAD, y + ((height - box_size) / 2.0).floor()]);
-                let mut done = self.done;
-                {
-                    let _lock = ui.begin_disabled(breaking);
-                    if ui.checkbox("##done", &mut done) {
-                        action = Some(RowAction::Toggle(done));
-                    }
-                    panels::pointer_on_hover(ui);
-                }
-                ui.set_cursor_screen_pos([x + indent, y + ((height - text_height) / 2.0).floor()]);
-                let _color = self
-                    .done
-                    .then(|| ui.push_style_color(StyleColor::Text, [0.18, 0.26, 0.38, 1.0]));
+                ui.set_cursor_screen_pos([x + PAD, y + ((height - text_height) / 2.0).floor()]);
                 let _wrap = ui.push_text_wrap_pos_with_pos(ui.cursor_pos()[0] + wrap);
-                if breaking {
+                if matches!(phase, Phase::Breaking(_)) {
                     scatter_text(ui, &self.title, t, self.id);
                 } else {
                     ui.text(&self.title);
-                    if ui.is_mouse_clicked(MouseButton::Left)
+                    hovered = !self.done
                         && ui.is_window_hovered()
-                        && ui.is_mouse_hovering_rect([x + indent, y], end)
-                        && !ui.is_any_item_active()
-                    {
-                        action = Some(RowAction::Press);
+                        && ui.is_mouse_hovering_rect(origin, end);
+                    if hovered {
+                        ui.set_mouse_cursor(Some(imgui::MouseCursor::Hand));
                     }
                 }
             }
         }
-        // Reserve the same height for checked, unchecked and clipped rows.
+        // Keep the row's full hit area and spacing stable during holds.
         ui.set_cursor_screen_pos(origin);
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([gap, spacing * space]));
         ui.dummy([width, height * space]);
-        action
+        hovered
     }
 }
 

@@ -31,9 +31,19 @@ const CORNER_RADIUS: f32 = 22.0;
 // ImGui's fallback clipboard is private to one context on Linux. Open the
 // system clipboard lazily and keep the X11 selection alive between frames.
 #[derive(Default)]
-struct Clipboard(Option<arboard::Clipboard>);
+pub struct Clipboard(Option<arboard::Clipboard>);
 
 impl Clipboard {
+    pub fn write(&mut self, value: &str) -> bool {
+        match self.open().and_then(|clipboard| clipboard.set_text(value)) {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("Could not copy text: {error}");
+                false
+            }
+        }
+    }
+
     fn open(&mut self) -> std::result::Result<&mut arboard::Clipboard, arboard::Error> {
         if let Some(ref mut clipboard) = self.0 {
             return Ok(clipboard);
@@ -52,9 +62,7 @@ impl imgui::ClipboardBackend for Clipboard {
     }
 
     fn set(&mut self, value: &str) {
-        if let Err(error) = self.open().and_then(|clipboard| clipboard.set_text(value)) {
-            eprintln!("Could not copy text: {error}");
-        }
+        self.write(value);
     }
 }
 

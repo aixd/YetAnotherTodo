@@ -22,8 +22,7 @@ pub enum Text {
     ShortcutHint,
     Active,
     Inactive,
-    Delay,
-    InvalidDelay,
+    TaskGestures,
     SaveTasks,
     Retry,
     Empty,
@@ -58,13 +57,9 @@ impl Language {
             ),
             Active => ("已启用", "Active"),
             Inactive => ("未启用全局快捷键", "Global shortcut off"),
-            Delay => (
-                "完成后移除任务的延迟（秒）",
-                "Remove completed tasks after (seconds)",
-            ),
-            InvalidDelay => (
-                "请输入大于零的整数秒数。",
-                "Enter a positive whole number of seconds.",
+            TaskGestures => (
+                "双击任务可复制，长按 1.5 秒可删除。提前松开即可取消删除。",
+                "Double-click a task to copy it. Hold for 1.5 seconds to delete it. Release early to cancel.",
             ),
             SaveTasks => ("任务保存失败", "Could not save tasks"),
             Retry => ("重试保存", "Retry save"),
@@ -96,13 +91,6 @@ impl Language {
         match self {
             Self::Chinese => zh,
             Self::English => en,
-        }
-    }
-
-    pub fn delay(self, seconds: u32) -> String {
-        match self {
-            Self::Chinese => format!("当前为 {seconds} 秒，仅对之后完成的任务生效。"),
-            Self::English => format!("Currently {seconds}s. Applies to future completions."),
         }
     }
 }

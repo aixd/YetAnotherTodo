@@ -2,22 +2,15 @@ use crate::i18n::Language;
 use serde::{Deserialize, Serialize};
 use std::{error::Error, fs, io, path::Path};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
     pub language: Language,
     pub add_todo_shortcut: String,
-    pub completion_delay_secs: u32,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            language: Language::default(),
-            add_todo_shortcut: String::new(),
-            completion_delay_secs: 5,
-        }
-    }
+    // Preserve older preferences on round-trip without applying a second
+    // delay after the user has held a task to delete it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completion_delay_secs: Option<std::num::NonZeroU32>,
 }
 
 impl Settings {
@@ -26,9 +19,6 @@ impl Settings {
             Ok(bytes) => {
                 let settings: Self = serde_json::from_slice(&bytes)
                     .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
-                if settings.completion_delay_secs == 0 {
-                    return Err("Completion delay must be at least 1 second".into());
-                }
                 Ok(settings)
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),

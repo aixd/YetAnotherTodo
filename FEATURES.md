@@ -26,18 +26,17 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Floating list with animated edge docking and hover expansion | Implemented; native desktop checks pending |
 | Chinese text input in the new-task field | Implemented; native IME interaction checks pending |
 | Portable releases with Chinese font included | Implemented; font embedded in each executable |
-| Remove Delete buttons; automatically remove completed tasks with undo | Implemented |
-| Configurable completion removal delay, default 5 seconds | Implemented |
+| Hold a task for 1.5 seconds to delete it without a checkbox | Implemented in both lists with early cancellation |
+| Press Enter once in an empty editor to dismiss it | Implemented for Enter and keypad Enter |
 | Multiline task content with double Enter to submit | Implemented |
 | Launch on Windows without a command prompt window | Implemented |
 | Remove the native Windows title bar | Implemented |
 | Eliminate the rectangular Windows backdrop around glass corners | System backdrop and shadow disabled, native visual check pending |
 | Remove the heading, count, inline editor, Add and Quick add controls | Implemented for the main and floating lists |
-| Center checkboxes on the full task height | Implemented and tested with multiline, wrapped and completed tasks |
 | Prevent task interaction while editing settings | Implemented with page switching and shortcut suppression |
-| Center the Add task bar at two thirds of the work area width | Implemented with a localized hint and DPI-aware sizing |
-| Double-click a task to copy its full text | Implemented in both lists, including multiline tasks |
-| Replace the countdown text with a darker fill and shatter the row at the end | Implemented with the existing delay and undo behavior |
+| Center the Add task bar at 60% of the work area width | Implemented with a localized hint and DPI-aware sizing |
+| Double-click a task to copy its full text | Implemented in both lists, with two soft flashes after a successful write |
+| Replace the countdown text with a darker fill and shatter the row at the end | Fill while holding, shatter after saving |
 | Add a light separator between adjacent tasks | Implemented in both lists |
 | Persistent Simplified Chinese and English language choice | Implemented, including migration and rollback on save errors |
 | Remove hover tips and use the clickable hand cursor | Implemented and tested in ImGui and the cursor mapper |
@@ -46,11 +45,10 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 ## Existing demo behavior
 
 - Press Ctrl+N in the list or use a configured global shortcut to open the editor.
-- Enter adds a line. Double Enter or the arrow submits the task.
-- Double-click task text to copy it. Dragging the text still moves the list.
-- Check a task to start the background fill. Uncheck during the fill to keep it.
-- Remove completed tasks from storage immediately and from the list after the
-  fill and shatter animation.
+- Enter closes a blank editor. With content, Enter inserts a line and double
+  Enter or the arrow submits the task.
+- Double-click a task to copy it. Dragging the text still moves the list.
+- Hold a task for 1.5 seconds to delete it. Release early to cancel.
 - Save tasks locally and reload them on startup.
 
 The user supplied Windows screenshots of the previous glass layout. Native
@@ -60,21 +58,20 @@ checks of the revised frame and controls are pending.
 
 - Remove the three Windows caption controls from the list and quick entry.
   Align the native window outline with the glass corners. Remove the decorative
-  checkmarks while keeping functional task checkboxes.
+  checkmarks and task checkboxes.
 - Allow dragging from the entire list surface, including task text and empty
-  space. Keep editing, scrolling, buttons and checkboxes interactive.
+  space. Keep editing, scrolling and buttons interactive.
 - Show only the editor, its placeholder and a right-arrow submit icon in Quick add.
 - Keep minimize, exit, settings and pin at the top left. Use a pointing hand
-  on buttons and checkboxes. Hovering must never create a tooltip window.
-- Center each checkbox relative to the full task text. Allow dragging
-  from the space vacated by the previous input and shortcut controls.
+  on buttons and tasks. Hovering must never create a tooltip window.
+- Allow dragging from the space vacated by the previous input and shortcut controls.
 - Prevent Windows from painting a rectangular backdrop or shadow behind the
   rounded shader. Remove the dark edge tint and native border painting.
   Clip the frame to the same radius after resize and DPI changes.
 
 ## Implemented: glass quick entry and floating task list
 
-- Center the editor on the pointer's monitor at two thirds of the available
+- Center the editor on the pointer's monitor at 60% of the available
   width. Keep it 76 logical pixels tall. Focus the saved draft or show
   “连续按两次回车添加任务” in Chinese and “Press Enter twice to add a task” in English.
 - Keep Chinese input and multiline editing. Double Enter or the right arrow
@@ -86,7 +83,7 @@ checks of the revised frame and controls are pending.
   cancels retraction. Use **Undock** or drag away to restore the full window.
 - Start pinned and toggle the window level using the pin. Keep the selection
   through docking, undocking and page changes for the current session.
-- Preserve completion, undo and scrolling in the floating list. Briefly reveal
+- Preserve copying, deletion and scrolling in the floating list. Briefly reveal
   new tasks after quick entry. Preserve the saved task format.
 - Native blur depends on the compositor. Native Wayland does not provide
   absolute window placement. Native interaction checks remain pending.
@@ -95,7 +92,7 @@ checks of the revised frame and controls are pending.
 
 ### Summary
 
-Settings contains a language selector, global shortcut and completion delay.
+Settings contains a language selector, global shortcut and gesture instructions.
 Preview the language on the form. Keep changes pending until the user saves.
 Validate all values before committing the new preferences. Retain the draft
 and report any save error so the user can retry.
@@ -157,38 +154,18 @@ machine's installed fonts or temporary dependency changes.
   task input, composition key handling, cancellation, and Chinese persistence.
 - Native Windows/macOS Chinese IME interaction still needs checking on those OSes.
 
-## Implemented: delayed removal of completed tasks
+## Task gestures and deletion
 
-The user requested removal of the Delete buttons. Checking a task completes it
-and starts a user-defined removal delay, defaulting to **5 seconds**, configured
-in Settings. During that interval, unchecking cancels removal and keeps
-the task.
-
-### Storage and undo
-
-- Remove a checked task from `tasks.json` immediately, keeping its visible row
-  only in memory during the countdown.
-- Unchecking restores the task to JSON as incomplete, with its original title
-  and position. Rechecking starts a fresh countdown.
-- Expiration removes only the in-memory row; it needs no further disk write.
-- Closing/restarting during the countdown leaves the completed task removed.
-- If saving fails, keep the row visible and show the existing error/retry UI.
-  Do not discard completed rows until the storage update succeeds.
-- Completed rows saved by older versions are removed when loading the new app.
-
-### Setting and timing
-
-- **Remove completed tasks after (seconds)** accepts positive whole seconds,
-  saved with the green check. Existing settings default to 5 seconds.
-- Save the delay alongside the global shortcut in `settings.json`; changing
-  either setting preserves the other.
-- Each completion captures its delay. Setting changes apply to subsequent
-  completions; timers already running retain their original duration.
-- Fill the row from left to right with a darker translucent tint. Keep the
-  checkbox centered and the row height fixed throughout the undo interval.
-- When full, scatter the letters and glass fragments, then close the gap
-  within 360 ms. Advance timers while minimized and retain stable widget
-  identities when rows expire.
+- Double-click the same row to copy its full text. Only a successful clipboard
+  write triggers two soft blue flashes. Holding the second click cannot delete.
+- The 1.5-second hold replaces checkboxes and the old completion timer. Fill the
+  row from left to right. Cancel on early release, leaving the row, dragging,
+  scrolling, loss of focus, Quick add or Settings.
+- Remove the task from `tasks.json` only at the threshold. After saving, scatter
+  the letters and glass fragments and close the gap over 360 ms. The next task
+  requires a fresh press. On failure, keep the row visible and offer **Retry save**.
+- Continue reading older task files and preserve the unused delay value when
+  saving existing settings.
 
 ## Implemented: multiline tasks and double Enter submission
 
@@ -197,7 +174,7 @@ The user requested multiline task content and double Enter to submit.
 - Replace the single-line task field with a multiline editor. Enter inserts a
   line break; two consecutive distinct Enter presses submit nonblank content.
 - Remove the two submission line breaks, clear the editor, and retain internal
-  line breaks in task display, JSON storage, and completion undo.
+  line breaks in task display, JSON storage and clipboard copies.
 - Use the right arrow as an alternative submission action. Ignore blank
   content and trim leading and trailing whitespace.
 - Typing, caret/selection changes, focus loss, shortcut refocusing, or IME events
@@ -205,8 +182,8 @@ The user requested multiline task content and double Enter to submit.
 - Keep Chinese IME confirmation separate from task submission. Support regular
   and keypad Enter. There is no timing limit between the two presses.
 - Preserve the existing JSON schema and dependencies. Existing tasks stay compatible.
-- Eight new unit tests and expanded headless ImGui/persistence/undo checks cover
-  the feature; native desktop interaction still needs checking on each OS.
+- Unit tests cover ImGui editing and persistence. Interactive desktop
+  checks are still pending on each OS.
 
 ## Implemented: Windows launch without a console
 

@@ -1,6 +1,7 @@
 use crate::{
     i18n::{Language, Text},
     settings::Settings,
+    task_input::EditorAction,
 };
 #[path = "panels.rs"]
 mod panels;
@@ -14,7 +15,15 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use task_row::{Phase, RowAction};
+use task_row::Phase;
+
+const HOLD_TO_DELETE: Duration = Duration::from_millis(1500);
+
+#[derive(Clone, Copy)]
+struct Hold {
+    id: usize,
+    started: Instant,
+}
 
 #[derive(Deserialize, Serialize)]
 struct Task {
@@ -23,21 +32,18 @@ struct Task {
     #[serde(skip)]
     id: usize,
     #[serde(skip)]
-    removal: Option<(Instant, Duration)>,
-}
-
-impl Task {
-    fn set_done(&mut self, done: bool, now: Instant, delay: Duration) {
-        self.done = done;
-        self.removal = done.then_some((now, delay));
-    }
+    removed_at: Option<Instant>,
+    #[serde(skip)]
+    copied_at: Option<Instant>,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum WindowAction {
     Drag,
+    Copy(usize),
     Undock,
     QuickAdd,
+    DismissQuick,
     Settings,
     CancelSettings,
     SaveSettings,
@@ -59,7 +65,6 @@ pub struct TodoApp {
     settings_error: Option<Text>,
     focus_new_task: bool,
     next_task_id: usize,
-    completion_delay_draft: String,
     task_input: crate::task_input::TaskInput,
     window_action: Option<WindowAction>,
     settings_open: bool,
@@ -70,6 +75,7 @@ pub struct TodoApp {
     editor_session: usize,
     scroll_to_latest: bool,
     pressed_task: Option<usize>,
+    hold: Option<Hold>,
 }
 
 impl TodoApp {
@@ -98,7 +104,6 @@ impl TodoApp {
         let next_task_id = tasks.len();
         let settings = Settings::load(&path.with_file_name("settings.json"))?;
         let shortcut_draft = settings.add_todo_shortcut.clone();
-        let completion_delay_draft = settings.completion_delay_secs.to_string();
         let mut app = Self {
             tasks,
             draft: String::new(),
@@ -111,7 +116,6 @@ impl TodoApp {
             settings_error: None,
             focus_new_task: false,
             next_task_id,
-            completion_delay_draft,
             task_input: Default::default(),
             window_action: None,
             settings_open: false,
@@ -122,9 +126,10 @@ impl TodoApp {
             editor_session: 0,
             scroll_to_latest: false,
             pressed_task: None,
+            hold: None,
         };
         if migrated {
-            app.persist_tasks();
+            app.persist_tasks(Instant::now());
         }
         Ok(app)
     }
@@ -132,8 +137,7 @@ impl TodoApp {
     fn save(&self) -> Result<(), Box<dyn Error>> {
         fs::create_dir_all(self.path.parent().ok_or("Invalid task file path")?)?;
         let temporary = self.path.with_extension("json.tmp");
-        // The countdown is an in-memory undo opportunity. Checked tasks must
-        // already be absent from storage, even if the app closes mid-countdown.
+        // Only the shatter animation remains in memory after a deletion.
         let active: Vec<_> = self.tasks.iter().filter(|task| !task.done).collect();
         fs::write(&temporary, serde_json::to_vec_pretty(&active)?)?;
         fs::rename(temporary, &self.path)?;
@@ -158,31 +162,37 @@ impl TodoApp {
             title: title.to_owned(),
             done: false,
             id: self.next_task_id,
-            removal: None,
+            removed_at: None,
+            copied_at: None,
         });
         self.next_task_id += 1;
         true
     }
 
-    fn persist_tasks(&mut self) {
+    fn persist_tasks(&mut self, now: Instant) {
         self.save_error = self.save().err().map(|error| error.to_string());
+        if self.save_error.is_none() {
+            for task in &mut self.tasks {
+                if task.done {
+                    task.removed_at.get_or_insert(now);
+                }
+            }
+        }
     }
 
-    fn set_task_done(&mut self, index: usize, done: bool, now: Instant) {
-        self.tasks[index].set_done(
-            done,
-            now,
-            Duration::from_secs(self.settings.completion_delay_secs.into()),
-        );
-        // Unchecking restores the task to JSON in its original list position.
-        self.persist_tasks();
+    pub fn copy_task(&mut self, id: usize, now: Instant, write: impl FnOnce(&str) -> bool) {
+        if let Some(task) = self
+            .tasks
+            .iter_mut()
+            .find(|task| task.id == id && !task.done)
+            && write(&task.title)
+        {
+            task.copied_at = Some(now);
+        }
     }
 
     pub fn tick(&mut self, now: Instant) {
-        // Preserve the user's chance to undo/retry when storage is unavailable.
-        if self.save_error.is_none() {
-            self.tasks.retain(|task| task.phase(now) != Phase::Gone);
-        }
+        self.tasks.retain(|task| task.phase(now) != Phase::Gone);
     }
 
     pub fn shortcut(&self) -> &str {
@@ -210,12 +220,11 @@ impl TodoApp {
     pub fn set_settings_open(&mut self, open: bool) {
         self.settings_open = open;
         if open {
-            self.pressed_task = None;
+            self.cancel_task_press();
             self.set_quick(false);
             self.language_draft = self.language();
             self.shortcut_draft
                 .clone_from(&self.settings.add_todo_shortcut);
-            self.completion_delay_draft = self.settings.completion_delay_secs.to_string();
             self.settings_error = self.shortcut_error;
         }
     }
@@ -237,13 +246,7 @@ impl TodoApp {
         let candidate = Settings {
             language: self.language_draft,
             add_todo_shortcut: self.shortcut_draft.trim().to_owned(),
-            completion_delay_secs: self
-                .completion_delay_draft
-                .trim()
-                .parse::<u32>()
-                .ok()
-                .filter(|&s| s > 0)
-                .ok_or(Text::InvalidDelay)?,
+            completion_delay_secs: self.settings.completion_delay_secs,
         };
         let bind = candidate.add_todo_shortcut != self.shortcut() || self.shortcut_error.is_some();
         if bind {
@@ -270,7 +273,6 @@ impl TodoApp {
         }
         self.shortcut_error = None;
         self.settings = candidate;
-        self.completion_delay_draft = self.settings.completion_delay_secs.to_string();
         Ok(())
     }
 
@@ -299,6 +301,7 @@ impl TodoApp {
 
     pub fn cancel_task_press(&mut self) {
         self.pressed_task = None;
+        self.hold = None;
     }
 
     pub fn quick_open(&self) -> bool {
@@ -316,6 +319,7 @@ impl TodoApp {
             self.retry_quick = false;
         }
         if open {
+            self.cancel_task_press();
             self.request_new_task_focus();
         } else {
             self.reset_task_submission();
@@ -323,7 +327,7 @@ impl TodoApp {
         }
     }
 
-    fn editor(&mut self, ui: &Ui, size: [f32; 2]) -> Option<String> {
+    fn editor(&mut self, ui: &Ui, size: [f32; 2]) -> Option<EditorAction> {
         let _id = ui.push_id_usize(self.editor_session);
         if self.focus_new_task && !ui.io().app_focus_lost {
             ui.set_keyboard_focus_here();
@@ -335,13 +339,17 @@ impl TodoApp {
         result
     }
 
-    fn submit_quick(&mut self, content: Option<String>, add: bool) {
-        if !add && content.is_none() {
+    fn submit_quick(&mut self, content: Option<EditorAction>, add: bool) {
+        if !add && (self.retry_quick || content.is_none()) {
             return;
         }
         if !self.retry_quick {
             let added = match content {
-                Some(text) => self.add_task_content(&text),
+                Some(EditorAction::Dismiss) => {
+                    self.window_action = Some(WindowAction::DismissQuick);
+                    return;
+                }
+                Some(EditorAction::Submit(text)) => self.add_task_content(&text),
                 None => add && self.add_task(),
             };
             if !added {
@@ -350,7 +358,7 @@ impl TodoApp {
             }
             self.scroll_to_latest = true;
         }
-        self.persist_tasks();
+        self.persist_tasks(Instant::now());
         self.retry_quick = self.save_error.is_some();
         if !self.retry_quick {
             self.window_action = Some(WindowAction::Added);
@@ -358,10 +366,10 @@ impl TodoApp {
     }
 
     pub fn draw(&mut self, ui: &Ui) {
-        self.list_window(ui, false);
+        self.list_window(ui, false, Instant::now());
     }
 
-    fn list_window(&mut self, ui: &Ui, compact: bool) {
+    fn list_window(&mut self, ui: &Ui, compact: bool, now: Instant) {
         let (settings, opacity) = self.advance_settings(ui.io().delta_time);
         let mut copied = false;
         ui.window("##list")
@@ -382,7 +390,7 @@ impl TodoApp {
                 if settings {
                     self.settings_page(ui);
                 } else {
-                    copied = self.draw_list(ui, Instant::now());
+                    copied = self.draw_list(ui, now);
                 }
             });
         if !self.settings_active() {
@@ -445,11 +453,7 @@ impl TodoApp {
             ui.text_wrapped(format!("{}  {}", lang.text(Text::Active), self.shortcut()));
         }
         divider();
-        ui.text_wrapped(lang.text(Text::Delay));
-        ui.set_next_item_width(-1.0);
-        ui.input_text("##completion-delay", &mut self.completion_delay_draft)
-            .build();
-        ui.text_wrapped(lang.delay(self.settings.completion_delay_secs));
+        ui.text_wrapped(lang.text(Text::TaskGestures));
     }
 
     fn draw_list(&mut self, ui: &Ui, now: Instant) -> bool {
@@ -458,26 +462,24 @@ impl TodoApp {
             ui.text_colored([0.75, 0.15, 0.15, 1.0], lang.text(Text::SaveTasks));
             ui.text_wrapped(error);
             if panels::button(ui, lang.text(Text::Retry)) {
-                self.persist_tasks();
+                self.persist_tasks(now);
             }
         }
 
-        let mut toggled = None;
-        let mut pressed = None;
+        let mut hovered = None;
         ui.child_window("tasks").size([0.0, 0.0]).build(|| {
             if self.tasks.is_empty() {
                 ui.text_disabled(lang.text(Text::Empty));
             }
             for (index, task) in self.tasks.iter().enumerate() {
-                let phase = if self.save_error.is_some() {
-                    Phase::Idle
+                let phase = if let Some(hold) = self.hold.filter(|hold| hold.id == task.id) {
+                    let elapsed = now.saturating_duration_since(hold.started);
+                    Phase::Filling(elapsed.div_duration_f32(HOLD_TO_DELETE).min(1.0))
                 } else {
                     task.phase(now)
                 };
-                match task.draw_row(ui, phase, index > 0) {
-                    Some(RowAction::Toggle(done)) => toggled = Some((index, done)),
-                    Some(RowAction::Press) => pressed = Some(task),
-                    None => {}
+                if task.draw_row(ui, phase, index > 0) {
+                    hovered = Some(task.id);
                 }
             }
             if self.scroll_to_latest {
@@ -486,21 +488,46 @@ impl TodoApp {
             }
         });
 
-        // Both clicks must land on the same task, even if a row expired,
-        // scrolled or moved between clicks. Leave single presses draggable.
-        if ui.is_mouse_clicked(imgui::MouseButton::Left) && !self.settings_active() {
+        self.task_pointer(ui, hovered, now)
+    }
+
+    // Only a live frame with the button down over the original task can
+    // delete it. Background ticks, hidden panels and stale timers cannot.
+    fn task_pointer(&mut self, ui: &Ui, hovered: Option<usize>, now: Instant) -> bool {
+        use imgui::MouseButton::Left;
+        if self.settings_active()
+            || self.quick
+            || ui.io().app_focus_lost
+            || ui.io().mouse_wheel != 0.0
+            || ui.is_mouse_dragging_with_threshold(Left, 4.0)
+        {
+            self.cancel_task_press();
+            return false;
+        }
+        if ui.is_mouse_clicked(Left) {
             let previous = self.pressed_task;
-            self.pressed_task = pressed.map(|task| task.id);
-            if let Some(task) = pressed
-                && previous == Some(task.id)
-                && ui.is_mouse_double_clicked(imgui::MouseButton::Left)
-            {
-                ui.set_clipboard_text(&task.title);
+            self.cancel_task_press();
+            let Some(id) = hovered.filter(|_| !ui.is_any_item_active()) else {
+                return false;
+            };
+            if previous == Some(id) && ui.is_mouse_double_clicked(Left) {
+                self.window_action = Some(WindowAction::Copy(id));
                 return true;
             }
-        }
-        if let Some((index, done)) = toggled {
-            self.set_task_done(index, done, now);
+            self.pressed_task = Some(id);
+            self.hold = Some(Hold { id, started: now });
+        } else if !ui.is_mouse_down(Left) {
+            self.hold = None;
+        } else if let Some(hold) = self.hold {
+            if hovered != Some(hold.id) {
+                self.cancel_task_press();
+            } else if now.saturating_duration_since(hold.started) >= HOLD_TO_DELETE {
+                self.cancel_task_press();
+                if let Some(task) = self.tasks.iter_mut().find(|task| task.id == hold.id) {
+                    task.done = true;
+                    self.persist_tasks(now);
+                }
+            }
         }
         false
     }

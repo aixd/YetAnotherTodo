@@ -61,7 +61,7 @@ fn show_popup(window: &Window, list: &Window) {
 fn quick_rect(area: dock::Rect, scale: f64) -> dock::Rect {
     // The work area is already in physical pixels. Only scale the minimum
     // width for the localized hint and the fixed height of the editor.
-    let width = (f64::from(area.w) * 2.0 / 3.0).max(360.0 * scale);
+    let width = (f64::from(area.w) * 0.60).max(360.0 * scale);
     area.centered(
         width.round() as i32,
         (QUICK_FALLBACK.height * scale).round() as i32,
@@ -166,6 +166,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     list.window.set_visible(true);
     let mut floating = floating::Floating::default();
+    let mut clipboard = glass::Clipboard::default();
     let mut recenter_quick = false;
     let mut next_frame = Instant::now();
 
@@ -243,7 +244,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                         return;
                     }
                     list.handle(&event);
-                    if matches!(e, WindowEvent::Moved(_) | WindowEvent::Focused(false)) {
+                    if matches!(
+                        e,
+                        WindowEvent::Moved(_)
+                            | WindowEvent::Focused(false)
+                            | WindowEvent::CursorLeft { .. }
+                            | WindowEvent::MouseWheel { .. }
+                    ) {
                         // After a drag, the pointer can still be over the same
                         // text at the same window-relative coordinates.
                         app.cancel_task_press();
@@ -288,6 +295,10 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 match app.take_window_action() {
                     Some(WindowAction::Drag) => floating.start_drag(&list.window),
+                    Some(WindowAction::Copy(id)) => {
+                        app.copy_task(id, now, |text| clipboard.write(text));
+                    }
+                    Some(WindowAction::DismissQuick) => dismiss(&mut app, &quick.window),
                     Some(WindowAction::Undock) => floating.undock(&list.window),
                     Some(WindowAction::QuickAdd) => {
                         open_quick(&mut app, &quick.window, &list.window)
@@ -365,7 +376,7 @@ mod tests {
         assert_eq!(attrs.inner_size, Some(QUICK_FALLBACK.into()));
         for scale in [1.0, 1.5] {
             let rect = quick_rect(area, scale);
-            assert_eq!(rect.w, 600);
+            assert_eq!(rect.w, 540);
             assert_eq!(rect.h, (76.0 * scale) as i32);
             assert_eq!(rect.x - area.x, (area.w - rect.w) / 2);
             assert_eq!(rect.y - area.y, (area.h - rect.h) / 2);
@@ -379,8 +390,8 @@ mod tests {
     }
 
     #[test]
-    fn quick_entry_uses_two_thirds_of_the_target_work_area_at_every_dpi() {
-        for (width, scale, expected) in [(1920, 1.0, 1280), (2560, 1.5, 1707), (3840, 2.0, 2560)] {
+    fn quick_entry_uses_sixty_percent_of_the_target_work_area_at_every_dpi() {
+        for (width, scale, expected) in [(1920, 1.0, 1152), (2560, 1.5, 1536), (3840, 2.0, 2304)] {
             let area = dock::Rect {
                 x: -width,
                 y: -150,

@@ -20,7 +20,29 @@ agents to commit each completed, verified change locally without a reminder.
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
-## Quick entry, task copying and animated completion
+## Hold to delete, copy feedback and compact quick entry
+
+- The latest screenshot replaces checkboxes and delayed completion with a
+  1.5-second left-button hold. Keep tasks on disk until the hold finishes
+  over the same row. Cancel on release, dragging, scrolling, pointer exit,
+  focus loss or opening another view. A sustained press can delete only one
+  task. Show the fill during the hold and shatter only after the save succeeds.
+- Replace the old delay field with localized gesture instructions. Preserve
+  existing `completion_delay_secs` values on disk for older versions.
+- Double-clicking copies the whole title and suppresses the second hold.
+  Two blue pulses over 560 ms acknowledge a successful clipboard write.
+- Quick entry uses 60% of the monitor work area. Plain Enter or keypad Enter
+  dismisses an empty or whitespace-only draft. Keep two-Enter submission for
+  real text, IME confirmation handling and explicit retry after a failed save.
+- All 74 Linux tests passed in debug and release. Formatting, strict Clippy,
+  Windows GNU test compilation and both release builds passed. Verified
+  the GUI subsystem and DLL imports. An offscreen ImGui preview with a simulated
+  clipboard and desktop is in `target/press-preview/hold-to-delete.png`.
+  Native clipboard exchange and interactive Windows behavior remain unverified.
+- The user requested a commit and normal push to GitHub for this change.
+  Keep hosted CI limited to Linux and Windows.
+
+## Earlier quick entry, task copying and animated completion
 
 - The user requested four refinements in a screenshot. Center Quick add on
   the pointer's work area at two thirds of its physical width. Scale the
@@ -408,7 +430,7 @@ agents to commit each completed, verified change locally without a reminder.
 - Use `imgui` 0.12 with the compatible `imgui-winit-support` and
   `imgui-glium-renderer` 0.13, plus Glium 0.35 for native OpenGL rendering.
 - Keep the feature set to the requested todo actions, local saving, Chinese
-  input, and settings for the global shortcut and completion removal delay.
+  input, and settings for the global shortcut and language.
 - Use the OS local application data directory, without a server or account.
 - Write a temporary file before replacing the task file. Report save failures
   in the window with a retry button. Refuse to overwrite invalid existing JSON.

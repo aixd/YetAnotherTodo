@@ -207,7 +207,7 @@ impl TodoApp {
     }
 
     pub fn draw_panel(&mut self, ui: &Ui) {
-        self.list_window(ui, true);
+        self.list_window(ui, true, std::time::Instant::now());
     }
 
     pub fn draw_handle(&self, ui: &Ui, opacity: f32) {

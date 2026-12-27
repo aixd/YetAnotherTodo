@@ -5,6 +5,11 @@ struct EnterSnapshot {
     cursor: usize,
 }
 
+pub enum EditorAction {
+    Submit(String),
+    Dismiss,
+}
+
 #[derive(Default)]
 pub struct TaskInput {
     first_enter: Option<EnterSnapshot>,
@@ -49,7 +54,7 @@ impl TaskInput {
         None
     }
 
-    pub fn draw(&mut self, ui: &Ui, draft: &mut String, size: [f32; 2]) -> Option<String> {
+    pub fn draw(&mut self, ui: &Ui, draft: &mut String, size: [f32; 2]) -> Option<EditorAction> {
         let io = ui.io();
         let modified = io.key_ctrl || io.key_shift || io.key_alt || io.key_super;
         let navigated = [
@@ -80,39 +85,54 @@ impl TaskInput {
         let enter = !modified
             && (ui.is_key_pressed_no_repeat(Key::Enter)
                 || ui.is_key_pressed_no_repeat(Key::KeypadEnter));
-        let mut submitted = None;
+        let dismiss_empty = enter && !io.app_focus_lost && draft.trim().is_empty();
+        let mut action = None;
         ui.input_text_multiline("##new-task", draft, size)
             .callback(
                 InputTextMultilineCallback::ALWAYS,
                 EditorCallback {
                     input: self,
                     enter,
-                    submitted: &mut submitted,
+                    dismiss_empty,
+                    action: &mut action,
                 },
             )
             .build();
         if !ui.is_item_active() {
             self.reset();
+            // An Enter can arrive on the very first frame, before ImGui
+            // activates the field and starts calling the editor callback.
+            if dismiss_empty && draft.trim().is_empty() {
+                draft.clear();
+                return Some(EditorAction::Dismiss);
+            }
         }
-        submitted
+        action
     }
 }
 
 struct EditorCallback<'a> {
     input: &'a mut TaskInput,
     enter: bool,
-    submitted: &'a mut Option<String>,
+    dismiss_empty: bool,
+    action: &'a mut Option<EditorAction>,
 }
 
 impl InputTextCallbackHandler for EditorCallback<'_> {
     fn on_always(&mut self, mut data: TextCallbackData) {
-        if let Some(content) = self.input.update(
+        // Recheck the active editor after processing queued text, so a
+        // character arriving alongside Enter is kept.
+        if self.dismiss_empty && data.str().trim().is_empty() {
+            self.input.reset();
+            *self.action = Some(EditorAction::Dismiss);
+            data.clear();
+        } else if let Some(content) = self.input.update(
             data.str(),
             data.cursor_pos(),
             data.has_selection(),
             self.enter,
         ) {
-            *self.submitted = Some(content);
+            *self.action = Some(EditorAction::Submit(content));
             // Clear ImGui's active editor as well as the Rust String, so the
             // previous draft cannot reappear on the next frame after submission.
             data.clear();
