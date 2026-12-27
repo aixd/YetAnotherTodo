@@ -20,6 +20,28 @@ agents to commit each completed, verified change locally without a reminder.
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## Quick entry, task copying and animated completion
+
+- The user requested four refinements in a screenshot. Center Quick add on
+  the pointer's work area at two thirds of its physical width. Scale the
+  76-pixel height and 360-pixel minimum width with DPI, clamp both to the
+  available area and recenter after a DPI change.
+- In either list, double-clicking the same task's text copies the entire
+  title, including newlines. Both ImGui contexts use the text-only
+  `arboard` backend. Dragging, losing focus or opening Settings invalidates
+  the previous press. Checkboxes continue to toggle completion.
+- Draw a pale line between adjacent tasks. Use a darker left-to-right fill
+  for the configured undo interval. After it fills, scatter the glass and
+  glyphs and close the gap over 360 ms. Preserve immediate JSON removal,
+  undo during the fill, independent timers and recovery from save failures.
+- All 74 Linux tests passed in debug and release. Formatting, strict Clippy,
+  Linux and Windows x64 GNU release builds and Windows test compilation passed.
+  Verified the Windows GUI subsystem and system DLL imports. Clipboard tests
+  use a fake backend. Reviewed offscreen ImGui previews of the main list,
+  compact panel and quick entry over a simulated desktop. The animation
+  preview is in `target/preview/task-animation.png`. Native clipboard exchange,
+  mixed-DPI behavior and Windows animation timing need desktop validation.
+
 ## GitHub Actions CI
 
 - The user requested a GitHub CI workflow and a real build. Limit hosted

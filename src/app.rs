@@ -4,6 +4,8 @@ use crate::{
 };
 #[path = "panels.rs"]
 mod panels;
+#[path = "task_row.rs"]
+mod task_row;
 use imgui::{Condition, Ui};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -12,6 +14,7 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
+use task_row::{Phase, RowAction};
 
 #[derive(Deserialize, Serialize)]
 struct Task {
@@ -27,11 +30,6 @@ impl Task {
     fn set_done(&mut self, done: bool, now: Instant, delay: Duration) {
         self.done = done;
         self.removal = done.then_some((now, delay));
-    }
-
-    fn remaining(&self, now: Instant) -> Option<Duration> {
-        self.removal
-            .map(|(started, delay)| delay.saturating_sub(now.saturating_duration_since(started)))
     }
 }
 
@@ -71,6 +69,7 @@ pub struct TodoApp {
     retry_quick: bool,
     editor_session: usize,
     scroll_to_latest: bool,
+    pressed_task: Option<usize>,
 }
 
 impl TodoApp {
@@ -122,6 +121,7 @@ impl TodoApp {
             retry_quick: false,
             editor_session: 0,
             scroll_to_latest: false,
+            pressed_task: None,
         };
         if migrated {
             app.persist_tasks();
@@ -181,9 +181,7 @@ impl TodoApp {
     pub fn tick(&mut self, now: Instant) {
         // Preserve the user's chance to undo/retry when storage is unavailable.
         if self.save_error.is_none() {
-            self.tasks.retain(|task| {
-                !task.done || task.remaining(now).is_none_or(|left| !left.is_zero())
-            });
+            self.tasks.retain(|task| task.phase(now) != Phase::Gone);
         }
     }
 
@@ -212,6 +210,7 @@ impl TodoApp {
     pub fn set_settings_open(&mut self, open: bool) {
         self.settings_open = open;
         if open {
+            self.pressed_task = None;
             self.set_quick(false);
             self.language_draft = self.language();
             self.shortcut_draft
@@ -298,6 +297,10 @@ impl TodoApp {
         self.window_action.take()
     }
 
+    pub fn cancel_task_press(&mut self) {
+        self.pressed_task = None;
+    }
+
     pub fn quick_open(&self) -> bool {
         self.quick
     }
@@ -360,6 +363,7 @@ impl TodoApp {
 
     fn list_window(&mut self, ui: &Ui, compact: bool) {
         let (settings, opacity) = self.advance_settings(ui.io().delta_time);
+        let mut copied = false;
         ui.window("##list")
             .position([0.0, 0.0], Condition::Always)
             .size(ui.io().display_size, Condition::Always)
@@ -378,11 +382,13 @@ impl TodoApp {
                 if settings {
                     self.settings_page(ui);
                 } else {
-                    self.draw_list(ui);
+                    copied = self.draw_list(ui, Instant::now());
                 }
             });
         if !self.settings_active() {
-            self.drag_background(ui);
+            if !copied {
+                self.drag_background(ui);
+            }
             let io = ui.io();
             if ((io.key_ctrl && !io.key_super)
                 || (cfg!(target_os = "macos") && io.key_super && !io.key_ctrl))
@@ -446,7 +452,7 @@ impl TodoApp {
         ui.text_wrapped(lang.delay(self.settings.completion_delay_secs));
     }
 
-    fn draw_list(&mut self, ui: &Ui) {
+    fn draw_list(&mut self, ui: &Ui, now: Instant) -> bool {
         let lang = self.language();
         if let Some(error) = &self.save_error {
             ui.text_colored([0.75, 0.15, 0.15, 1.0], lang.text(Text::SaveTasks));
@@ -456,50 +462,23 @@ impl TodoApp {
             }
         }
 
-        let now = Instant::now();
         let mut toggled = None;
+        let mut pressed = None;
         ui.child_window("tasks").size([0.0, 0.0]).build(|| {
             if self.tasks.is_empty() {
                 ui.text_disabled(lang.text(Text::Empty));
             }
-            let box_size = ui.frame_height();
-            let [gap, spacing] = ui.clone_style().item_spacing;
-            let indent = box_size + gap;
-            let wrap = (ui.content_region_avail()[0] - indent).max(1.0);
-            let height = |s: &str| ui.calc_text_size_with_opts(s, false, wrap)[1];
             for (index, task) in self.tasks.iter().enumerate() {
-                let _id = ui.push_id_usize(task.id);
-                let status = task.remaining(now).map(|left| {
-                    if self.save_error.is_some() {
-                        lang.text(Text::Waiting).to_owned()
-                    } else {
-                        lang.countdown(left.as_secs_f64().ceil() as u64)
-                    }
-                });
-                // Use the same available width as ImGui, including the scrollbar.
-                // Group both columns so the next row starts below the taller one.
-                let text_height =
-                    height(&task.title) + status.as_deref().map_or(0.0, |s| spacing + height(s));
-                let row_height = box_size.max(text_height);
-                let [x, y] = ui.cursor_pos();
-                ui.group(|| {
-                    ui.set_cursor_pos([x, y + ((row_height - box_size) / 2.0).floor()]);
-                    let mut done = task.done;
-                    if ui.checkbox("##done", &mut done) {
-                        toggled = Some((index, done));
-                    }
-                    panels::pointer_on_hover(ui);
-                    ui.set_cursor_pos([x + indent, y + ((row_height - text_height) / 2.0).floor()]);
-                    let _color = task.done.then(|| {
-                        ui.push_style_color(imgui::StyleColor::Text, [0.32, 0.38, 0.48, 1.0])
-                    });
-                    let _wrap = ui.push_text_wrap_pos();
-                    ui.text(&task.title);
-                    if let Some(status) = status {
-                        ui.set_cursor_pos([x + indent, ui.cursor_pos()[1]]);
-                        ui.text(status);
-                    }
-                });
+                let phase = if self.save_error.is_some() {
+                    Phase::Idle
+                } else {
+                    task.phase(now)
+                };
+                match task.draw_row(ui, phase, index > 0) {
+                    Some(RowAction::Toggle(done)) => toggled = Some((index, done)),
+                    Some(RowAction::Press) => pressed = Some(task),
+                    None => {}
+                }
             }
             if self.scroll_to_latest {
                 ui.set_scroll_here_y_with_ratio(1.0);
@@ -507,9 +486,23 @@ impl TodoApp {
             }
         });
 
+        // Both clicks must land on the same task, even if a row expired,
+        // scrolled or moved between clicks. Leave single presses draggable.
+        if ui.is_mouse_clicked(imgui::MouseButton::Left) && !self.settings_active() {
+            let previous = self.pressed_task;
+            self.pressed_task = pressed.map(|task| task.id);
+            if let Some(task) = pressed
+                && previous == Some(task.id)
+                && ui.is_mouse_double_clicked(imgui::MouseButton::Left)
+            {
+                ui.set_clipboard_text(&task.title);
+                return true;
+            }
+        }
         if let Some((index, done)) = toggled {
             self.set_task_done(index, done, now);
         }
+        false
     }
 }
 

@@ -35,18 +35,22 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Remove the heading, count, inline editor, Add and Quick add controls | Implemented for the main and floating lists |
 | Center checkboxes on the full task height | Implemented and tested with multiline, wrapped and completed tasks |
 | Prevent task interaction while editing settings | Implemented with page switching and shortcut suppression |
-| Wider Add task bar with a localized double-Enter hint | Implemented at 760 × 76 logical pixels |
+| Center the Add task bar at two thirds of the work area width | Implemented with a localized hint and DPI-aware sizing |
+| Double-click a task to copy its full text | Implemented in both lists, including multiline tasks |
+| Replace the countdown text with a darker fill and shatter the row at the end | Implemented with the existing delay and undo behavior |
+| Add a light separator between adjacent tasks | Implemented in both lists |
 | Persistent Simplified Chinese and English language choice | Implemented, including migration and rollback on save errors |
 | Remove hover tips and use the clickable hand cursor | Implemented and tested in ImGui and the cursor mapper |
-| Expand regression tests for the revised UI and settings | 69 passed on Linux, Windows test build passed |
+| Expand regression tests for the revised UI and settings | 74 passed on Linux, Windows test build passed |
 
 ## Existing demo behavior
 
 - Press Ctrl+N in the list or use a configured global shortcut to open the editor.
 - Enter adds a line. Double Enter or the arrow submits the task.
-- Check a task to complete it and start its removal countdown.
-- Uncheck it during the countdown to keep it.
-- Remove completed tasks from storage immediately and from the list after the delay.
+- Double-click task text to copy it. Dragging the text still moves the list.
+- Check a task to start the background fill. Uncheck during the fill to keep it.
+- Remove completed tasks from storage immediately and from the list after the
+  fill and shatter animation.
 - Save tasks locally and reload them on startup.
 
 The user supplied Windows screenshots of the previous glass layout. Native
@@ -62,7 +66,7 @@ checks of the revised frame and controls are pending.
 - Show only the editor, its placeholder and a right-arrow submit icon in Quick add.
 - Keep minimize, exit, settings and pin at the top left. Use a pointing hand
   on buttons and checkboxes. Hovering must never create a tooltip window.
-- Center each checkbox relative to the text and any countdown. Allow dragging
+- Center each checkbox relative to the full task text. Allow dragging
   from the space vacated by the previous input and shortcut controls.
 - Prevent Windows from painting a rectangular backdrop or shadow behind the
   rounded shader. Remove the dark edge tint and native border painting.
@@ -70,7 +74,8 @@ checks of the revised frame and controls are pending.
 
 ## Implemented: glass quick entry and floating task list
 
-- Center the editor on the pointer's monitor. Focus the saved draft or show
+- Center the editor on the pointer's monitor at two thirds of the available
+  width. Keep it 76 logical pixels tall. Focus the saved draft or show
   “连续按两次回车添加任务” in Chinese and “Press Enter twice to add a task” in English.
 - Keep Chinese input and multiline editing. Double Enter or the right arrow
   saves and dismisses. Escape and focus loss keep the draft. Failed saves
@@ -179,9 +184,11 @@ the task.
   either setting preserves the other.
 - Each completion captures its delay. Setting changes apply to subsequent
   completions; timers already running retain their original duration.
-- Show remaining seconds and an uncheck-to-keep hint. Advance timers while the
-  app is minimized, and retain stable widget identities when rows expire.
-- No new dependencies or runtime resources are required.
+- Fill the row from left to right with a darker translucent tint. Keep the
+  checkbox centered and the row height fixed throughout the undo interval.
+- When full, scatter the letters and glass fragments, then close the gap
+  within 360 ms. Advance timers while minimized and retain stable widget
+  identities when rows expire.
 
 ## Implemented: multiline tasks and double Enter submission
 

@@ -28,17 +28,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-const QUICK_SIZE: LogicalSize<f64> = LogicalSize::new(760.0, 76.0);
+// Used while hidden and when the window system cannot identify a monitor.
+const QUICK_FALLBACK: LogicalSize<f64> = LogicalSize::new(760.0, 76.0);
 const LIST_SIZE: LogicalSize<f64> = LogicalSize::new(540.0, 560.0);
 
-fn popup_attributes(title: &str, size: LogicalSize<f64>) -> winit::window::WindowAttributes {
+fn popup_attributes(title: &str) -> winit::window::WindowAttributes {
     let attrs = Window::default_attributes()
         .with_title(title)
         .with_visible(false)
         .with_decorations(false)
         .with_resizable(false)
         .with_window_level(WindowLevel::AlwaysOnTop)
-        .with_inner_size(size);
+        .with_inner_size(QUICK_FALLBACK);
     #[cfg(target_os = "windows")]
     let attrs = {
         use winit::platform::windows::WindowAttributesExtWindows;
@@ -47,27 +48,36 @@ fn popup_attributes(title: &str, size: LogicalSize<f64>) -> winit::window::Windo
     attrs
 }
 
-fn show_popup(window: &Window, list: &Window, size: LogicalSize<f64>) {
+fn show_popup(window: &Window, list: &Window) {
     if window.is_minimized() == Some(true) {
         window.set_minimized(false);
     }
-    center_popup(window, list, size);
+    center_popup(window, list);
     window.set_visible(true);
     window.focus_window();
     window.request_redraw();
 }
 
-fn center_popup(window: &Window, list: &Window, size: LogicalSize<f64>) {
+fn quick_rect(area: dock::Rect, scale: f64) -> dock::Rect {
+    // The work area is already in physical pixels. Only scale the minimum
+    // width for the localized hint and the fixed height of the editor.
+    let width = (f64::from(area.w) * 2.0 / 3.0).max(360.0 * scale);
+    area.centered(
+        width.round() as i32,
+        (QUICK_FALLBACK.height * scale).round() as i32,
+    )
+}
+
+fn center_popup(window: &Window, list: &Window) {
     if let Some((area, scale)) = desktop::area(list, true) {
-        let size = size.to_physical::<i32>(scale);
-        desktop::place(window, area.centered(size.width, size.height));
+        desktop::place(window, quick_rect(area, scale));
     }
 }
 
 fn open_quick(app: &mut TodoApp, window: &Window, list: &Window) {
     app.set_quick(true);
     if app.quick_open() {
-        show_popup(window, list, QUICK_SIZE);
+        show_popup(window, list);
     }
 }
 
@@ -150,12 +160,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let font_scale = Some(list.window.scale_factor() as f32);
     let mut quick = Glass::new(
         &event_loop,
-        popup_attributes(language.text(Text::AddTask), QUICK_SIZE),
+        popup_attributes(language.text(Text::AddTask)),
         atlas,
         font_scale,
     )?;
     list.window.set_visible(true);
     let mut floating = floating::Floating::default();
+    let mut recenter_quick = false;
     let mut next_frame = Instant::now();
 
     #[allow(deprecated)]
@@ -209,7 +220,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                     }
                     match e {
                         WindowEvent::ScaleFactorChanged { .. } => {
-                            center_popup(&quick.window, &list.window, QUICK_SIZE);
+                            // Winit applies the OS's suggested rectangle after
+                            // this callback. Recenter once that resize is done.
+                            recenter_quick = true;
+                            quick.window.request_redraw();
+                        }
+                        WindowEvent::RedrawRequested if recenter_quick => {
+                            recenter_quick = false;
+                            center_popup(&quick.window, &list.window);
                         }
                         WindowEvent::Focused(false) => {
                             dismiss(&mut app, &quick.window);
@@ -225,6 +243,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                         return;
                     }
                     list.handle(&event);
+                    if matches!(e, WindowEvent::Moved(_) | WindowEvent::Focused(false)) {
+                        // After a drag, the pointer can still be over the same
+                        // text at the same window-relative coordinates.
+                        app.cancel_task_press();
+                    }
                     floating.event(&list.window, e, now);
                     if floating.dock.is_some()
                         && matches!(
@@ -337,16 +360,36 @@ mod tests {
             w: 900,
             h: 650,
         };
-        let attrs = popup_attributes(Language::English.text(Text::AddTask), QUICK_SIZE);
+        let attrs = popup_attributes(Language::English.text(Text::AddTask));
         assert!(!attrs.visible && !attrs.decorations && !attrs.resizable);
-        assert_eq!(attrs.inner_size, Some(QUICK_SIZE.into()));
+        assert_eq!(attrs.inner_size, Some(QUICK_FALLBACK.into()));
         for scale in [1.0, 1.5] {
-            let size = QUICK_SIZE.to_physical::<i32>(scale);
-            let rect = area.centered(size.width, size.height);
-            assert_eq!(rect.w, size.width.min(area.w));
-            assert_eq!(rect.h, size.height.min(area.h));
+            let rect = quick_rect(area, scale);
+            assert_eq!(rect.w, 600);
+            assert_eq!(rect.h, (76.0 * scale) as i32);
             assert_eq!(rect.x - area.x, (area.w - rect.w) / 2);
             assert_eq!(rect.y - area.y, (area.h - rect.h) / 2);
+        }
+        let tiny = dock::Rect {
+            w: 320,
+            h: 70,
+            ..area
+        };
+        assert_eq!(quick_rect(tiny, 1.25), tiny);
+    }
+
+    #[test]
+    fn quick_entry_uses_two_thirds_of_the_target_work_area_at_every_dpi() {
+        for (width, scale, expected) in [(1920, 1.0, 1280), (2560, 1.5, 1707), (3840, 2.0, 2560)] {
+            let area = dock::Rect {
+                x: -width,
+                y: -150,
+                w: width,
+                h: 1080,
+            };
+            let rect = quick_rect(area, scale);
+            assert_eq!(rect.w, expected);
+            assert_eq!(rect, area.centered(expected, (76.0 * scale) as i32));
         }
     }
 }

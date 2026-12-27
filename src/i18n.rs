@@ -27,7 +27,6 @@ pub enum Text {
     SaveTasks,
     Retry,
     Empty,
-    Waiting,
     InvalidShortcut,
     ShortcutInUse,
     ShortcutUnavailable,
@@ -73,10 +72,6 @@ impl Language {
                 "暂无任务，按 Ctrl+N 添加",
                 "No tasks yet. Press Ctrl+N to add one.",
             ),
-            Waiting => (
-                "等待保存，取消勾选即可保留。",
-                "Waiting for save. Uncheck to keep.",
-            ),
             InvalidShortcut => (
                 "快捷键需包含 Ctrl、Alt 或 Super 和一个按键。",
                 "Include Ctrl, Alt or Super and one key.",
@@ -101,13 +96,6 @@ impl Language {
         match self {
             Self::Chinese => zh,
             Self::English => en,
-        }
-    }
-
-    pub fn countdown(self, seconds: u64) -> String {
-        match self {
-            Self::Chinese => format!("{seconds} 秒后移除，取消勾选即可保留。"),
-            Self::English => format!("Removing in {seconds}s. Uncheck to keep."),
         }
     }
 

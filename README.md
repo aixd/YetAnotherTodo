@@ -17,8 +17,11 @@ scrollbars retain their normal mouse behavior.
 
 - Press **Ctrl+N** in the list (**Cmd+N** also works on macOS) to add a task.
 - Use **Enter** for a new line. Press **Enter twice** or click **→** to save.
-- Check a task to complete it. It disappears after **5 seconds** by default.
-- Uncheck it before it disappears to keep it.
+- Double-click task text in either list to copy the full task to the system
+  clipboard, including line breaks.
+- Check a task to complete it. A darker fill advances from left to right over
+  **5 seconds** by default. Uncheck the task before the fill reaches the end
+  to keep it.
 - Tasks save locally after each change.
 
 The JSON task file lives in the OS application data directory.
@@ -58,10 +61,10 @@ the green check. The default is **5 seconds**. Enter a positive
 whole number. The saved delay applies to tasks checked afterward. Tasks already
 counting down keep their original delay.
 
-A checked task is removed from `tasks.json` immediately, but stays visible with
-a countdown so you can uncheck it. Unchecking restores it to storage as an
-incomplete task. When the countdown ends, its row disappears. There are no
-Delete buttons.
+A checked task leaves `tasks.json` immediately. Its row stays the same height
+as the background fills. Unchecking restores the task in its original position.
+When the fill reaches the right edge, the row shatters and the remaining tasks
+slide together over 360 ms.
 
 Closing the app during the countdown leaves the completed task removed. If
 saving fails, the row stays visible with an error and **Retry save**. You can
@@ -89,9 +92,11 @@ In **Settings**, enter a combination such as `Ctrl+Alt+T` under **添加任务�
 Global add-task shortcut** and click the green check.
 
 While the app is running and Settings is closed, the shortcut centers a glass
-bar on the display under the pointer. The bar is 760 × 76 logical pixels,
-limited by the work area. It contains a focused multiline field and a right
-arrow. Press Enter twice or click the arrow to save and dismiss.
+bar on the display under the pointer. The bar spans about two thirds of the
+available width and is 76 logical pixels tall. On narrow displays, it keeps
+at least 360 logical pixels of width when space permits. It contains a focused
+multiline field and a right arrow. Press Enter twice or click the arrow to
+save and dismiss.
 Escape or clicking away hides the editor and keeps the draft for this session.
 If saving fails, the placeholder prompts you to click the arrow to retry.
 
@@ -180,15 +185,16 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 69 Linux tests use temporary directories and do not touch your saved tasks or
+The 74 Linux tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
 window. They also verify Chinese glyph coverage, IME composition/confirmation,
 Chinese text entry and persistence, cancellation, and composition key handling.
-Completion tests cover immediate JSON removal, countdown boundaries, undo,
+Completion tests cover immediate JSON removal, fill and shatter timing, undo,
 rechecking, independent timers, delay settings, old data, and save-error recovery.
 They advance a supplied monotonic clock without sleeping.
+Clipboard tests use an in-memory backend to check double-clicks in both lists.
 Multiline tests cover double Enter, held keys, pasted blank lines, caret/selection
 changes, focus resets, Unicode content, and real ImGui entry and persistence.
 Window configuration tests check the platform-specific native decoration setting.
@@ -196,7 +202,8 @@ Quick entry tests cover draft handoff, focus, arrow submission and save retries.
 Headless checks exercise the fixed toolbar, pinning, fades, cursor changes, Ctrl+N,
 language preview, cancellation, failed preference writes and checkbox hit
 areas for multiline, wrapped and completed rows. Geometry tests cover the
-rounded outline from 100% to 200% scaling and popups on small displays.
+rounded outline from 100% to 200% scaling and popup placement on small,
+high-DPI and secondary displays.
 An additional Windows-only test checks the native frame style flags.
 Dock tests cover scaling, negative display origins, all four edges, hover
 timing and automatic retraction after adding a task.

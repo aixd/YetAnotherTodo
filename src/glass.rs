@@ -28,6 +28,36 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const CORNER_RADIUS: f32 = 22.0;
 
+// ImGui's fallback clipboard is private to one context on Linux. Open the
+// system clipboard lazily and keep the X11 selection alive between frames.
+#[derive(Default)]
+struct Clipboard(Option<arboard::Clipboard>);
+
+impl Clipboard {
+    fn open(&mut self) -> std::result::Result<&mut arboard::Clipboard, arboard::Error> {
+        if let Some(ref mut clipboard) = self.0 {
+            return Ok(clipboard);
+        }
+        Ok(self.0.insert(arboard::Clipboard::new()?))
+    }
+}
+
+impl imgui::ClipboardBackend for Clipboard {
+    fn get(&mut self) -> Option<String> {
+        self.open()
+            .ok()?
+            .get_text()
+            .ok()
+            .filter(|s| !s.contains('\0'))
+    }
+
+    fn set(&mut self, value: &str) {
+        if let Err(error) = self.open().and_then(|clipboard| clipboard.set_text(value)) {
+            eprintln!("Could not copy text: {error}");
+        }
+    }
+}
+
 #[cfg(any(target_os = "windows", test))]
 fn corner_diameter(width: u32, height: u32, scale: f64) -> i32 {
     ((2.0 * f64::from(CORNER_RADIUS) * scale).round() as u32)
@@ -168,6 +198,7 @@ impl Glass {
         let (window, display, transparent) = create_window(events, attrs)?;
         let mut ctx = Context::create_with_shared_font_atlas(atlas);
         ctx.set_ini_filename(None);
+        ctx.set_clipboard_backend(Clipboard::default());
         style(&mut ctx);
         let mut platform = WinitPlatform::new(&mut ctx);
         platform.attach_window(ctx.io_mut(), &window, HiDpiMode::Default);
@@ -311,7 +342,7 @@ mod tests {
     fn corner_diameter_scales_for_all_windows_and_clamps_to_the_tab() {
         for (scale, diameter) in [(1.0, 44), (1.25, 55), (1.5, 66), (2.0, 88)] {
             for size in [
-                crate::QUICK_SIZE,
+                crate::QUICK_FALLBACK,
                 crate::LIST_SIZE,
                 crate::floating::MIN_LIST_SIZE,
             ] {

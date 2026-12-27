@@ -1,4 +1,4 @@
-use super::{Language, Text, TodoApp, WindowAction};
+use super::{Language, Phase, Text, TodoApp, WindowAction, task_row::SHATTER};
 use std::{
     fs,
     path::PathBuf,
@@ -166,7 +166,7 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
     // A shortcut must focus the real ImGui input, preserve the draft, and leave
     // task creation to double Enter or the arrow. No OS registration is needed.
     crate::glass::style(&mut context);
-    context.io_mut().display_size = crate::QUICK_SIZE.cast::<f32>().into();
+    context.io_mut().display_size = [1280.0, 76.0];
     app.draft = "Existing draft".into();
     app.set_quick(true);
     for _ in 0..3 {
@@ -526,12 +526,12 @@ fn local_new_task_shortcut_requires_control_and_waits_for_the_list() {
 }
 
 #[test]
-fn checkbox_hit_area_follows_multiline_content_and_undo_status() {
+fn checkbox_stays_centered_on_multiline_content_during_the_fill() {
     with_ui(|ctx| {
         let dir = TestDirectory::new();
         let mut app = app_with_tasks(&dir, &["第一行\n第二行\n第三行", "Next"]);
-        // The text starts at y=74. The checkbox should miss the top of the
-        // first line and extend into the third, then center on the undo row.
+        // The row starts at y=74. The checkbox should miss the top of the
+        // first line and extend into the third, including during undo.
         assert_eq!(
             click(ctx, &mut app, TodoApp::draw, LIST, [38.0, 79.0]),
             [Some(WindowAction::Drag), None]
@@ -540,9 +540,154 @@ fn checkbox_hit_area_follows_multiline_content_and_undo_status() {
         click(ctx, &mut app, TodoApp::draw, LIST, [38.0, 115.0]);
         assert!(app.tasks[0].done);
         click(ctx, &mut app, TodoApp::draw, LIST, [38.0, 130.0]);
+        assert!(app.tasks[0].done, "completion added an extra status line");
+        click(ctx, &mut app, TodoApp::draw, LIST, [38.0, 115.0]);
         assert!(!app.tasks[0].done);
         click(ctx, &mut app, TodoApp::draw, LIST, [38.0, 157.0]);
         assert!(app.tasks[1].done);
+    });
+}
+
+#[derive(Clone, Default)]
+struct TestClipboard(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+
+impl imgui::ClipboardBackend for TestClipboard {
+    fn get(&mut self) -> Option<String> {
+        self.0.borrow().last().cloned()
+    }
+
+    fn set(&mut self, text: &str) {
+        self.0.borrow_mut().push(text.to_owned());
+    }
+}
+
+#[test]
+fn double_click_copies_the_whole_multiline_task_in_both_layouts() {
+    with_ui(|ctx| {
+        let clipboard = TestClipboard::default();
+        ctx.set_clipboard_backend(clipboard.clone());
+        let dir = TestDirectory::new();
+        let title = "学习 Rust\n\nRead chapter 2";
+        let mut app = app_with_tasks(&dir, &[title, "Second"]);
+        for compact in [false, true] {
+            let (draw, size): (fn(&mut TodoApp, &imgui::Ui), _) = if compact {
+                app.set_task_done(0, true, Instant::now());
+                (TodoApp::draw_panel, PANEL)
+            } else {
+                (TodoApp::draw, LIST)
+            };
+            let saved = fs::read(dir.task_path()).unwrap();
+            let pos = [96.0, if compact { 126.0 } else { 88.0 }];
+            assert_eq!(
+                click(ctx, &mut app, draw, size, pos),
+                [Some(WindowAction::Drag), None]
+            );
+            assert_eq!(clipboard.0.borrow().len(), usize::from(compact));
+            assert_eq!(click(ctx, &mut app, draw, size, pos), [None, None]);
+            assert_eq!(clipboard.0.borrow().last().unwrap(), title);
+            assert_eq!(app.tasks[0].done, compact);
+            assert_eq!(fs::read(dir.task_path()).unwrap(), saved);
+        }
+        assert_eq!(*clipboard.0.borrow(), [title, title]);
+    });
+}
+
+#[test]
+fn double_click_does_not_copy_checkboxes_or_a_row_that_moved_between_presses() {
+    with_ui(|ctx| {
+        let clipboard = TestClipboard::default();
+        ctx.set_clipboard_backend(clipboard.clone());
+        let dir = TestDirectory::new();
+        let mut app = app_with_tasks(&dir, &["First", "Second"]);
+        for done in [true, false] {
+            click(ctx, &mut app, TodoApp::draw, LIST, [39.0, 93.0]);
+            assert_eq!(app.tasks[0].done, done);
+        }
+        click(ctx, &mut app, TodoApp::draw, LIST, [85.0, 93.0]);
+        app.tasks.remove(0);
+        click(ctx, &mut app, TodoApp::draw, LIST, [85.0, 93.0]);
+        click(ctx, &mut app, TodoApp::draw, LIST, [120.0, 93.0]);
+        app.cancel_task_press();
+        click(ctx, &mut app, TodoApp::draw, LIST, [120.0, 93.0]);
+        assert!(clipboard.0.borrow().is_empty());
+    });
+}
+
+#[test]
+fn row_dividers_fill_and_shatter_follow_the_rendered_bounds() {
+    with_ui(|ctx| {
+        let dir = TestDirectory::new();
+        let mut app = app_with_tasks(&dir, &["中文\nSecond line"]);
+        app.set_task_done(0, true, Instant::now());
+        let mut row = |phase, divider| {
+            let ui = ctx.frame();
+            let mut height = 0.0;
+            let mut halfway = 0.0;
+            ui.window("##row-test")
+                .size(PANEL, imgui::Condition::Always)
+                .position([0.0, 0.0], imgui::Condition::Always)
+                .no_decoration()
+                .build(|| {
+                    let [x, y] = ui.cursor_screen_pos();
+                    halfway = x + ui.content_region_avail()[0] * 0.5;
+                    app.tasks[0].draw_row(ui, phase, divider);
+                    height = ui.cursor_screen_pos()[1] - y;
+                });
+            let data = ctx.render();
+            if data.draw_lists_count() == 0 {
+                return (height, data.total_vtx_count, false);
+            }
+            let clipped_at_half = data.draw_lists().flat_map(|l| l.commands()).any(|cmd| {
+                matches!(cmd, imgui::DrawCmd::Elements { cmd_params, .. }
+                    if (cmd_params.clip_rect[2] - halfway).abs() < 0.1)
+            });
+            (height, data.total_vtx_count, clipped_at_half)
+        };
+        let (height, plain, _) = row(Phase::Idle, false);
+        let (_, separated, _) = row(Phase::Idle, true);
+        assert!(separated > plain);
+        let (checked, filled, clipped) = row(Phase::Filling(0.5), true);
+        assert_eq!(checked, height);
+        assert!(clipped && filled > separated);
+        let (early, shards, _) = row(Phase::Breaking(0.2), true);
+        assert_eq!(early, height);
+        assert!(shards > filled);
+        let (late, _, _) = row(Phase::Breaking(0.8), true);
+        assert!(late > 0.0 && late < height);
+        assert_eq!(row(Phase::Gone, true), (0.0, 0, false));
+    });
+}
+
+#[test]
+fn breaking_rows_ignore_checkbox_clicks_but_save_errors_keep_undo_available() {
+    with_ui(|ctx| {
+        let dir = TestDirectory::new();
+        let mut app = app_with_tasks(&dir, &["First", "Keep this"]);
+        let start = Instant::now();
+        app.set_task_done(0, true, start);
+        let now = start + Duration::from_millis(5050);
+        // Use a fixed time across mouse-down and mouse-up frames.
+        ctx.io_mut().add_mouse_pos_event([40.0, 40.0]);
+        for down in [false, false, true, false] {
+            ctx.io_mut()
+                .add_mouse_button_event(imgui::MouseButton::Left, down);
+            let ui = ctx.frame();
+            ui.window("##tasks-test")
+                .size(LIST, imgui::Condition::Always)
+                .position([0.0, 0.0], imgui::Condition::Always)
+                .no_decoration()
+                .build(|| {
+                    app.draw_list(ui, now);
+                });
+            ctx.render();
+        }
+        assert!(app.tasks[0].done);
+        app.save_error = Some("Disk unavailable".into());
+        app.tick(now + SHATTER);
+        assert_eq!(app.tasks.len(), 2);
+        app.set_task_done(0, false, now + SHATTER);
+        assert_eq!(app.tasks[0].phase(now + SHATTER), Phase::Idle);
+        assert_eq!(TodoApp::load_from(dir.task_path()).unwrap().tasks.len(), 2);
     });
 }
 
@@ -580,9 +725,9 @@ fn arrow_submits_multiline_text_at_the_right_edge_of_the_wider_editor() {
         let mut app = app_with_tasks(&dir, &[]);
         app.set_quick(true);
         app.draft = "用箭头提交\n第二行".into();
-        let size: [f32; 2] = crate::QUICK_SIZE.cast::<f32>().into();
+        let size = [1280.0, 76.0];
         assert_eq!(
-            click(ctx, &mut app, TodoApp::draw_quick, size, [724.0, 38.0]),
+            click(ctx, &mut app, TodoApp::draw_quick, size, [1244.0, 38.0]),
             [None, Some(WindowAction::Added)]
         );
         assert_eq!(app.tasks[0].title, "用箭头提交\n第二行");
@@ -656,7 +801,7 @@ fn app_with_tasks(directory: &TestDirectory, titles: &[&str]) -> TodoApp {
 }
 
 #[test]
-fn checking_removes_from_json_immediately_and_from_memory_at_five_seconds() {
+fn checking_removes_from_json_immediately_then_fills_and_shatters() {
     let directory = TestDirectory::new();
     let mut app = app_with_tasks(&directory, &["学习 Rust", "Keep this"]);
     let now = Instant::now();
@@ -679,7 +824,17 @@ fn checking_removes_from_json_immediately_and_from_memory_at_five_seconds() {
     );
     app.tick(now + Duration::from_millis(4999));
     assert_eq!(app.tasks.len(), 2);
-    app.tick(now + Duration::from_secs(5));
+    let full = now + Duration::from_secs(5);
+    assert_eq!(app.tasks[0].phase(now), Phase::Filling(0.0));
+    assert_eq!(
+        app.tasks[0].phase(now + Duration::from_millis(2500)),
+        Phase::Filling(0.5)
+    );
+    assert_eq!(app.tasks[0].phase(full), Phase::Breaking(0.0));
+    assert_eq!(app.tasks[0].phase(full + SHATTER / 2), Phase::Breaking(0.5));
+    app.tick(full + SHATTER - Duration::from_millis(1));
+    assert_eq!(app.tasks.len(), 2);
+    app.tick(full + SHATTER);
     assert_eq!(app.tasks.len(), 1);
     assert_eq!(app.tasks[0].title, "Keep this");
     // Expiry needs no second disk write: the JSON was already correct.
@@ -725,7 +880,7 @@ fn rechecking_starts_a_fresh_countdown_and_does_not_duplicate_tasks() {
     app.set_task_done(0, true, now + Duration::from_secs(4));
     app.tick(now + Duration::from_secs(5));
     assert_eq!(app.tasks.len(), 2);
-    app.tick(now + Duration::from_secs(9));
+    app.tick(now + Duration::from_secs(9) + SHATTER);
     assert_eq!(app.tasks.len(), 1);
     assert!(!app.tasks[0].done);
     assert_eq!(
@@ -745,10 +900,10 @@ fn independent_countdowns_preserve_widget_ids_when_other_tasks_expire() {
     let third_id = app.tasks[2].id;
     app.set_task_done(0, true, now);
     app.set_task_done(1, true, now + Duration::from_secs(2));
-    app.tick(now + Duration::from_secs(5));
+    app.tick(now + Duration::from_secs(5) + SHATTER);
     assert_eq!(app.tasks.len(), 2);
     assert_eq!(app.tasks[0].title, "Second");
-    app.tick(now + Duration::from_secs(7));
+    app.tick(now + Duration::from_secs(7) + SHATTER);
     assert_eq!(app.tasks.len(), 1);
     assert_eq!(app.tasks[0].id, third_id);
     app.draft = "Fourth".into();
@@ -774,10 +929,10 @@ fn delay_defaults_for_old_settings_and_persists_without_changing_shortcut() {
     assert_eq!(app.completion_delay_draft, "12");
     assert_eq!(app.shortcut(), "Ctrl+Alt+T");
     app.set_task_done(1, true, now);
-    app.tick(now + Duration::from_secs(5));
+    app.tick(now + Duration::from_secs(5) + SHATTER);
     assert_eq!(app.tasks.len(), 1);
     assert_eq!(app.tasks[0].title, "New countdown");
-    app.tick(now + Duration::from_secs(12));
+    app.tick(now + Duration::from_secs(12) + SHATTER);
     assert!(app.tasks.is_empty());
     let loaded = TodoApp::load_from(directory.task_path()).unwrap();
     assert_eq!(loaded.settings.completion_delay_secs, 12);
@@ -1098,7 +1253,7 @@ fn failed_language_save_rolls_back_and_retry_preserves_other_settings() {
 }
 
 #[test]
-fn language_switch_translates_active_errors_and_countdowns() {
+fn language_switch_translates_active_errors_without_restarting_the_fill() {
     let dir = TestDirectory::new();
     let mut app = app_with_tasks(&dir, &["买牛奶"]);
     let now = Instant::now();
@@ -1109,7 +1264,10 @@ fn language_switch_translates_active_errors_and_countdowns() {
         app.language_draft.text(app.settings_error.unwrap()),
         "请输入大于零的整数秒数。"
     );
-    assert!(app.language().countdown(5).contains("5 秒"));
+    assert_eq!(
+        app.tasks[0].phase(now + Duration::from_secs(1)),
+        Phase::Filling(0.2)
+    );
     app.language_draft = Language::English;
     app.save_settings(|_| Ok(()));
     assert_eq!(
@@ -1118,8 +1276,10 @@ fn language_switch_translates_active_errors_and_countdowns() {
     );
     app.completion_delay_draft = "7".into();
     app.save_settings(|_| Ok(()));
-    assert!(app.language().countdown(5).contains("5s"));
-    assert_eq!(app.tasks[0].remaining(now), Some(Duration::from_secs(5)));
+    assert_eq!(
+        app.tasks[0].phase(now + Duration::from_secs(1)),
+        Phase::Filling(0.2)
+    );
     assert_eq!(app.tasks[0].title, "买牛奶");
 }
 
