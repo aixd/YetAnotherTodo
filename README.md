@@ -149,13 +149,13 @@ The window requires an OpenGL 3.3 compatible driver (OpenGL 3.2 on macOS).
 
 [CI](https://github.com/aixd/YetAnotherTodo/actions/workflows/ci.yml) runs on
 pull requests, pushes to `main` that change more than Markdown, and manual
-**Run workflow** requests. Each Linux, Windows and macOS runner lints the
+**Run workflow** requests. Each Linux and Windows runner lints the
 code, runs headless tests and builds a release executable using stable Rust
 and `Cargo.lock`. Linux also checks formatting.
 
 Open a run and download the artifact for your OS and architecture under
 **Artifacts**. Builds are retained for 14 days. Extract the ZIP and run
-`todo-demo.exe` on Windows. On Linux and macOS, extract `todo-demo.tar.gz`
+`todo-demo.exe` on Windows. On Linux, extract `todo-demo.tar.gz`
 with `tar -xzf todo-demo.tar.gz`, then run `./todo-demo`. Each download
 includes the project and font licenses.
 

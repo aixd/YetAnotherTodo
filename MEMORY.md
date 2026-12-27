@@ -22,8 +22,9 @@ agents to commit each completed, verified change locally without a reminder.
 
 ## GitHub Actions CI
 
-- The user requested a GitHub CI workflow and a real build. Use native
-  GitHub-hosted Linux, Windows and macOS runners with stable Rust. Run
+- The user requested a GitHub CI workflow and a real build. Limit hosted
+  runners to Linux and Windows to control costs. Build macOS locally only.
+  Use stable Rust and run
   Clippy, headless release tests and release builds against `Cargo.lock`.
   Check formatting on Linux. Keep the matrix running if one platform fails.
 - Run on pull requests, manual dispatch and pushes to `main` except Markdown-only
