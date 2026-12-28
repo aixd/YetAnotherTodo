@@ -19,6 +19,8 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Translucent red cancel and green save buttons below the form | Implemented and tested |
 | Start on top and toggle the pin to the right of Settings | Implemented, native stacking check pending |
 | Remove the dark outer stroke | Shader and Windows frame updated, native visual check pending |
+| Remove the faint highlight around the main window | Removed from both list layouts and Settings. Quick entry retains its highlight. |
+| Match the expanded dock to the undocked list size | Uses the pre-dock client size, capped at the work area |
 | Retract the floating list sooner and faster on pointer leave | Implemented and tested |
 | Drag the list from any non-interactive area | Implemented, native dragging check pending |
 | Minimal Quick add with a right-arrow submit button | Implemented |
@@ -28,7 +30,8 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Chinese text input in the new-task field | Implemented; native IME interaction checks pending |
 | Portable releases with Chinese font included | Implemented; font embedded in each executable |
 | Hold a task to delete it without a checkbox | Implemented in both lists with early cancellation |
-| Adjust hold time with a left slider and right millisecond field | Implemented with live sync from 500 to 2500 ms, default 1500 ms |
+| Shorten the setting label to “长按删除” and omit the range beside it | Implemented. The numeric field keeps its ms unit. |
+| Adjust hold time with a left slider and right millisecond field | 50 ms slider steps, exact input from 500 to 2500 ms, default 1000 ms |
 | Press Enter once in an empty editor to dismiss it | Implemented for Enter and keypad Enter |
 | Multiline task content with double Enter to submit | Implemented |
 | Launch on Windows without a command prompt window | Implemented |
@@ -36,13 +39,13 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Eliminate the rectangular Windows backdrop around glass corners | System backdrop and shadow disabled, native visual check pending |
 | Remove the heading, count, inline editor, Add and Quick add controls | Implemented for the main and floating lists |
 | Prevent task interaction while editing settings | Implemented with page switching and shortcut suppression |
-| Center the Add task bar at 60% of the work area width | Implemented with a localized hint and DPI-aware sizing |
+| Center the Add task bar at 50% of the work area width | Implemented with a localized hint and DPI-aware sizing |
 | Double-click a task to copy its full text | Implemented in both lists, with two soft flashes after a successful write |
 | Replace the countdown text with a darker fill and shatter the row at the end | Fill while holding, shatter after saving |
 | Add a light separator between adjacent tasks | Implemented in both lists |
 | Persistent Simplified Chinese and English language choice | Implemented, including migration and rollback on save errors |
 | Remove hover tips and use the clickable hand cursor | Implemented and tested in ImGui and the cursor mapper |
-| Expand regression tests for the revised UI and settings | 78 passed on Linux, Windows test build passed |
+| Expand regression tests for the revised UI and settings | 80 passed on Linux, Windows test build passed |
 
 ## Existing demo behavior
 
@@ -50,7 +53,7 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 - Enter closes a blank editor. With content, Enter inserts a line and double
   Enter or the arrow submits the task.
 - Double-click a task to copy it. Dragging the text still moves the list.
-- Hold a task to delete it. The default is 1500 ms. Release early to cancel.
+- Hold a task to delete it. The default is 1000 ms. Release early to cancel.
 - Save tasks locally and reload them on startup.
 
 The user supplied Windows screenshots of the previous glass layout. Native
@@ -73,7 +76,7 @@ checks of the revised frame and controls are pending.
 
 ## Implemented: glass quick entry and floating task list
 
-- Center the editor on the pointer's monitor at 60% of the available
+- Center the editor on the pointer's monitor at 50% of the available
   width. Keep it 76 logical pixels tall. Focus the saved draft or show
   “连续按两次回车添加任务” in Chinese and “Press Enter twice to add a task” in English.
 - Preserve the transparent field and arrow position. Enlarge the type for
@@ -82,7 +85,8 @@ checks of the revised frame and controls are pending.
   saves and dismisses. Escape and focus loss keep the draft. Failed saves
   offer a retry without duplicating the task.
 - Drag the list near the left, right, top or bottom edge and release to
-  shrink the list into a small tab. Hover to expand over 280 ms. On pointer
+  shrink the list into a small tab. Hover to restore the previous size over
+  280 ms, fitting the panel within the work area. On pointer
   leave, wait 120 ms and retract over 160 ms. Returning during the wait
   cancels retraction. Use **Undock** or drag away to restore the full window.
 - Start pinned and toggle the window level using the pin. Keep the selection
@@ -162,7 +166,7 @@ machine's installed fonts or temporary dependency changes.
 
 - Double-click the same row to copy its full text. Only a successful clipboard
   write triggers two soft blue flashes. Holding the second click cannot delete.
-- In Settings, drag the slider or type an integer from 500 to 2500 ms.
+- In Settings, drag the slider in 50 ms steps or type an integer from 500 to 2500 ms.
   Valid edits move the thumb immediately. Save applies the duration to both
   lists and persists `hold_to_delete_ms`. Cancel restores the saved value.
 - Fill the row from left to right over the selected duration. Cancel on

@@ -105,7 +105,10 @@ impl Dock {
             Edge::Top | Edge::Bottom => (84.0, 22.0),
         };
         let tab = edge.align(area, window, px(w), px(h));
-        let panel = edge.align(area, tab, px(380.0), px(436.0));
+        // The pre-dock client size is already in physical pixels. Align to
+        // the original window so rounding the tab cannot shift odd sizes.
+        let (width, height) = restore_size;
+        let panel = edge.align(area, window, width as i32, height as i32);
         Some(Self {
             area,
             restore_size,

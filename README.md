@@ -20,7 +20,7 @@ retain their normal mouse behavior.
   for a new line. Press **Enter twice** or click **→** to save.
 - Double-click task text in either list to copy the full task to the system
   clipboard, including line breaks. The copied row flashes twice.
-- Hold the left mouse button on a task to delete it. The default is **1.5 seconds**.
+- Hold the left mouse button on a task to delete it. The default is **1 second**.
   Release early or drag to cancel.
 - Tasks save locally after each change.
 
@@ -56,10 +56,10 @@ Enter or pasting text with blank lines does not submit. You can also click →.
 
 ## Hold to delete
 
-Under **长按删除时长 / Hold to delete** in Settings, drag the slider on the left
-or type a whole number from **500 to 2500 ms** on the right. The two controls
-update together as you type. Click the green check to apply the duration to
-both lists. Older settings default to 1500 ms.
+Under **长按删除 / Hold to delete** in Settings, drag the slider in **50 ms**
+steps or type any whole number from **500 to 2500 ms** in the box on the right.
+The two controls update together. Click the green check to apply the duration
+to both lists. The default is 1000 ms. Existing saved values are preserved.
 
 The row fills from left to right as you hold. Releasing early, leaving the row,
 scrolling or moving the window cancels the hold and leaves the saved task intact.
@@ -91,7 +91,7 @@ In **Settings**, enter a combination such as `Ctrl+Alt+T` under **添加任务�
 Global add-task shortcut** and click the green check.
 
 While the app is running and Settings is closed, the shortcut centers a glass
-bar on the display under the pointer. The bar spans 60% of the
+bar on the display under the pointer. The bar spans 50% of the
 available width and is 76 logical pixels tall. On narrow displays, it keeps
 at least 360 logical pixels of width when space permits. The transparent
 editor uses larger text for the hint and the first two lines. At three lines,
@@ -100,7 +100,8 @@ Press Enter twice or click the right arrow to save and dismiss.
 Escape or clicking away hides the editor and keeps the draft for this session.
 If saving fails, the placeholder prompts you to click the arrow to retry.
 
-The glass surface uses rounded edges, a tinted gradient and highlights.
+Both windows use rounded glass with a tinted gradient. Only the quick entry
+bar has a bright rim. The list and its settings page have a plain edge.
 Windows clips the window to the same rounded outline as the shader and
 disables system Acrylic and frame shadows to avoid square corners. macOS
 requests native blur. Transparency depends on OS settings and the compositor.
@@ -118,7 +119,8 @@ activation are not supported by the current backend.
 
 Drag the task list to within 24 logical pixels of any edge of the display's
 work area and release. The list shrinks into a small floating tab. Move the
-pointer over the tab to expand the list. Copy or hold to delete tasks, or
+pointer over the tab to expand the list to its size before docking, limited
+by the available work area. Copy or hold to delete tasks, or
 use the shortcut for quick entry. After a quick save the dock briefly shows the
 updated list. When the pointer leaves, the panel waits 120 ms and slides
 back in 160 ms. Returning during the delay keeps it open. The panel stays
@@ -185,7 +187,7 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 78 Linux tests use temporary directories and do not touch your saved tasks or
+The 80 Linux tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
@@ -207,8 +209,9 @@ multiline and wrapped rows. Geometry tests cover the
 rounded outline from 100% to 200% scaling and popup placement on small,
 high-DPI and secondary displays.
 An additional Windows-only test checks the native frame style flags.
-Dock tests cover scaling, negative display origins, all four edges, hover
-timing and automatic retraction after adding a task.
+Dock tests cover scaling, negative display origins, all four edges, restoring
+resized windows, fitting small displays, hover timing and automatic retraction
+after adding a task.
 
 Headless tests run on Linux and Windows in CI. The user confirmed that the
 initial Windows demo launches. Interactive checks of the updated shortcut,

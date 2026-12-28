@@ -167,7 +167,7 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
     // A shortcut must focus the real ImGui input, preserve the draft, and leave
     // task creation to double Enter or the arrow. No OS registration is needed.
     crate::glass::style(&mut context);
-    context.io_mut().display_size = [1152.0, 76.0];
+    context.io_mut().display_size = [960.0, 76.0];
     app.draft = "Existing draft".into();
     app.set_quick(true);
     for _ in 0..3 {
@@ -314,12 +314,13 @@ fn imgui_renders_empty_populated_and_error_states_without_a_desktop() {
     context.io_mut().display_size = [22.0, 84.0];
     app.draw_handle(context.frame(), 1.0);
     assert!(context.render().total_vtx_count > 0);
-    context.io_mut().display_size = [380.0, 436.0];
+    context.io_mut().display_size = LIST;
     app.draw_panel(context.frame());
     assert!(context.render().total_vtx_count > 0);
 }
 
 const LIST: [f32; 2] = [540.0, 560.0];
+// Exercise a user-resized list as well as the default size when docked.
 const PANEL: [f32; 2] = [380.0, 436.0];
 
 fn with_ui(test: impl FnOnce(&mut imgui::Context)) {
@@ -427,8 +428,13 @@ fn settings_replaces_both_list_layouts_and_keeps_actions_above_the_bottom_edge()
     with_ui(|ctx| {
         let dir = TestDirectory::new();
         let mut app = app_with_tasks(&dir, &["First task"]);
-        for size in [LIST, PANEL, [360.0, 360.0]] {
-            let draw = if size == PANEL {
+        for (size, docked) in [
+            (LIST, false),
+            (LIST, true),
+            (PANEL, true),
+            ([360.0, 360.0], false),
+        ] {
+            let draw = if docked {
                 TodoApp::draw_panel
             } else {
                 TodoApp::draw
@@ -449,9 +455,9 @@ fn settings_replaces_both_list_layouts_and_keeps_actions_above_the_bottom_edge()
                     [None, Some(action)]
                 );
             }
-            if size == PANEL {
+            if docked {
                 assert_eq!(
-                    click(ctx, &mut app, draw, size, [325.0, 37.0]),
+                    click(ctx, &mut app, draw, size, [size[0] - 55.0, 37.0]),
                     [None, Some(WindowAction::Undock)]
                 );
             }
@@ -575,13 +581,13 @@ fn begin_hold(
 }
 
 #[test]
-fn hold_deletes_only_at_1500_ms_then_shatters_once_and_keeps_the_next_row() {
+fn hold_deletes_only_at_1000_ms_then_shatters_once_and_keeps_the_next_row() {
     with_ui(|ctx| {
         for compact in [false, true] {
             let dir = TestDirectory::new();
             let mut app = app_with_tasks(&dir, &["第一行\n第二行\n第三行", "Keep this"]);
             let start = Instant::now();
-            let full = start + Duration::from_millis(1500);
+            let full = start + Duration::from_millis(1000);
             let saved = fs::read(dir.task_path()).unwrap();
             let keep_id = app.tasks[1].id;
             begin_hold(
@@ -622,7 +628,7 @@ fn hold_deletes_only_at_1500_ms_then_shatters_once_and_keeps_the_next_row() {
 fn saved_hold_duration_controls_both_fill_and_deletion_in_each_list() {
     with_ui(|ctx| {
         for compact in [false, true] {
-            for ms in [500, 1234, 2500] {
+            for ms in [500, 1234, 1500, 2500] {
                 let dir = TestDirectory::new();
                 let mut app = app_with_tasks(&dir, &["Keep until the bar fills"]);
                 app.set_settings_open(true);
@@ -667,13 +673,13 @@ fn releasing_early_cancels_and_a_fresh_hold_restarts_at_zero() {
         begin_hold(ctx, &mut app, start, false, [100.0, 94.0]);
         ctx.io_mut()
             .add_mouse_button_event(imgui::MouseButton::Left, false);
-        pointer_frame(ctx, &mut app, start + Duration::from_millis(1499), false);
+        pointer_frame(ctx, &mut app, start + Duration::from_millis(999), false);
         assert!(app.hold.is_none());
         app.tick(start + Duration::from_secs(8));
         assert_eq!(fs::read(dir.task_path()).unwrap(), saved);
         let next = start + Duration::from_secs(10);
         begin_hold(ctx, &mut app, next, false, [40.0, 94.0]);
-        pointer_frame(ctx, &mut app, next + Duration::from_secs(1), false);
+        pointer_frame(ctx, &mut app, next + Duration::from_millis(500), false);
         assert_eq!(app.hold.unwrap().started, next);
         assert!(!app.tasks[0].done);
     });
@@ -723,7 +729,7 @@ fn interrupted_holds_cannot_finish_in_a_hidden_list_or_after_a_row_change() {
             app.hold = Some(super::Hold {
                 id: app.tasks[0].id,
                 started: start,
-                duration: Duration::from_millis(1500),
+                duration: Duration::from_millis(1000),
             });
             cancel(&mut app);
             app.tick(start + Duration::from_secs(5));
@@ -868,7 +874,7 @@ fn quick_entry_enlarges_type_while_fitting_three_lines_before_the_arrow() {
         let dir = TestDirectory::new();
         let mut app = app_with_tasks(&dir, &[]);
         let padding = ctx.style().frame_padding[1];
-        for (width, height) in [(1152.0, 76.0), (360.0, 76.0), (320.0, 64.0)] {
+        for (width, height) in [(960.0, 76.0), (360.0, 76.0), (320.0, 64.0)] {
             ctx.io_mut().display_size = [width, height];
             for (lines, text) in [
                 (1.0, "中文"),
@@ -896,15 +902,15 @@ fn quick_entry_enlarges_type_while_fitting_three_lines_before_the_arrow() {
 }
 
 #[test]
-fn arrow_submits_multiline_text_at_the_right_edge_of_the_wider_editor() {
+fn arrow_submits_multiline_text_at_the_right_edge_of_the_half_width_editor() {
     with_ui(|ctx| {
         let dir = TestDirectory::new();
         let mut app = app_with_tasks(&dir, &[]);
         app.set_quick(true);
         app.draft = "用箭头提交\n第二行".into();
-        let size = [1152.0, 76.0];
+        let size = [960.0, 76.0];
         assert_eq!(
-            click(ctx, &mut app, TodoApp::draw_quick, size, [1116.0, 38.0]),
+            click(ctx, &mut app, TodoApp::draw_quick, size, [924.0, 38.0]),
             [None, Some(WindowAction::Added)]
         );
         assert_eq!(app.tasks[0].title, "用箭头提交\n第二行");
@@ -982,7 +988,7 @@ fn one_enter_on_an_empty_editor_closes_without_saving_anything() {
     with_ui(|ctx| {
         let dir = TestDirectory::new();
         let mut app = TodoApp::load_from(dir.task_path()).unwrap();
-        ctx.io_mut().display_size = [1152.0, 76.0];
+        ctx.io_mut().display_size = [960.0, 76.0];
         for (key, text) in [(imgui::Key::Enter, ""), (imgui::Key::KeypadEnter, "  ")] {
             app.set_quick(true);
             draw_frames(&mut app, ctx, 3);
@@ -1059,7 +1065,7 @@ fn wrapped_task_can_be_held_on_its_last_line_in_the_floating_list() {
         ctx.render();
         let start = Instant::now();
         begin_hold(ctx, &mut app, start, true, [45.0, 74.0 + height]);
-        pointer_frame(ctx, &mut app, start + Duration::from_millis(1500), true);
+        pointer_frame(ctx, &mut app, start + Duration::from_millis(1000), true);
         assert!(app.tasks[0].done);
         assert!(!app.tasks[1].done);
     });
@@ -1078,7 +1084,7 @@ fn a_legacy_delay_does_not_extend_the_hold_or_restart_the_shatter() {
         let mut app = TodoApp::load_from(dir.task_path()).unwrap();
         let start = Instant::now();
         begin_hold(ctx, &mut app, start, false, [90.0, 90.0]);
-        let full = start + Duration::from_millis(1500);
+        let full = start + Duration::from_millis(1000);
         pointer_frame(ctx, &mut app, full, false);
         app.persist_tasks(full + SHATTER / 2);
         app.tick(full + SHATTER);
@@ -1117,7 +1123,7 @@ fn failed_deletion_stays_visible_and_only_shatters_after_a_successful_retry() {
         fs::create_dir(&temp).unwrap();
         let start = Instant::now();
         begin_hold(ctx, &mut app, start, false, [40.0, 90.0]);
-        pointer_frame(ctx, &mut app, start + Duration::from_millis(1500), false);
+        pointer_frame(ctx, &mut app, start + Duration::from_millis(1000), false);
         assert!(app.save_error.is_some());
         let retry = start + Duration::from_secs(10);
         app.tick(retry);
@@ -1161,9 +1167,16 @@ fn hold_slider_and_number_field_edit_the_same_draft_without_enter() {
                 .add_mouse_button_event(imgui::MouseButton::Left, true);
             frame(ctx, &mut app);
             assert_eq!(app.hold_ms_draft, "500");
-            ctx.io_mut().add_mouse_pos_event([size[0] - 50.0, y]);
-            frame(ctx, &mut app);
-            assert_eq!(app.hold_ms_draft, "2500");
+            // Drag one pixel at a time across the rail and past its right end.
+            let mut previous = 500;
+            for x in 26..=(size[0] as u32 - 50) {
+                ctx.io_mut().add_mouse_pos_event([x as f32, y]);
+                frame(ctx, &mut app);
+                let current = app.draft_hold_ms().unwrap();
+                assert!(current == previous || current == previous + 50);
+                previous = current;
+            }
+            assert_eq!(previous, 2500);
             ctx.io_mut()
                 .add_mouse_button_event(imgui::MouseButton::Left, false);
             frame(ctx, &mut app);
@@ -1174,7 +1187,7 @@ fn hold_slider_and_number_field_edit_the_same_draft_without_enter() {
                 frame(ctx, &mut app);
             }
             assert_eq!(app.draft_hold_ms(), Ok(1237));
-            assert_eq!(app.settings.hold_to_delete_ms, 1500);
+            assert_eq!(app.settings.hold_to_delete_ms, 1000);
             assert!(!dir.task_path().with_file_name("settings.json").exists());
             click(ctx, &mut app, draw, size, [25.0, y]);
             assert_eq!(app.draft_hold_ms(), Ok(500));
@@ -1204,7 +1217,7 @@ fn invalid_hold_duration_blocks_settings_and_shortcut_changes_until_corrected() 
         app.save_settings(|_| panic!("invalid draft must not rebind a shortcut"));
         assert_eq!(app.settings_error, Some(Text::InvalidHoldDuration));
         assert!(app.settings_open);
-        assert_eq!(app.settings.hold_to_delete_ms, 1500);
+        assert_eq!(app.settings.hold_to_delete_ms, 1000);
         assert!(!dir.task_path().with_file_name("settings.json").exists());
     }
     app.hold_ms_draft = "875".into();
@@ -1222,7 +1235,9 @@ fn fresh_settings_have_no_completion_delay_and_describe_the_gestures_in_both_lan
         serde_json::from_slice(&fs::read(dir.task_path().with_file_name("settings.json")).unwrap())
             .unwrap();
     assert!(saved.get("completion_delay_secs").is_none());
-    assert_eq!(saved["hold_to_delete_ms"], 1500);
+    assert_eq!(saved["hold_to_delete_ms"], 1000);
+    assert_eq!(Language::Chinese.text(Text::HoldDuration), "长按删除");
+    assert_eq!(Language::English.text(Text::HoldDuration), "Hold to delete");
     for language in [Language::Chinese, Language::English] {
         assert!(!language.text(Text::TaskGestures).contains("1.5"));
         assert!(language.text(Text::InvalidHoldDuration).contains("2500"));
@@ -1348,7 +1363,7 @@ fn settings_save_failure_restores_the_previous_shortcut_and_keeps_all_drafts_for
     assert!(app.settings_active());
     assert_eq!(app.shortcut(), "Ctrl+Alt+T");
     assert_eq!(app.language(), Language::Chinese);
-    assert_eq!(app.settings.hold_to_delete_ms, 1500);
+    assert_eq!(app.settings.hold_to_delete_ms, 1000);
     assert_eq!(app.hold_ms_draft, "1925");
     fs::remove_dir(temp).unwrap();
     app.save_settings(|text| {
@@ -1419,7 +1434,7 @@ fn changing_language_upgrades_old_settings_without_touching_tasks_or_preferences
     assert_eq!(saved["language"], "en");
     assert_eq!(saved["add_todo_shortcut"], "Ctrl+Alt+T");
     assert_eq!(saved["completion_delay_secs"], 13);
-    assert_eq!(saved["hold_to_delete_ms"], 1500);
+    assert_eq!(saved["hold_to_delete_ms"], 1000);
     app.save_settings(|_| Ok(()));
     app.shortcut_draft = "Ctrl+Alt+S".into();
     app.save_settings(|_| Ok(()));

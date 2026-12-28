@@ -20,6 +20,30 @@ agents to commit each completed, verified change locally without a reminder.
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## Half-width AddTask, stepped hold slider and full-size dock
+
+- Label the control “长按删除” or “Hold to delete”. Keep the ms suffix by the
+  input and show the allowed range in validation errors. Use 1000 ms for new
+  or missing preferences. Preserve explicitly saved values, including 1500 ms.
+- Snap only slider edits to the nearest 50 ms between 500 and 2500 ms. Keep
+  exact integer input and continuous progress while holding a task.
+- Center AddTask at 50% of the monitor work area. Retain the DPI-scaled
+  360-pixel minimum when it fits, the existing height and the larger type.
+- Reuse the pre-dock client size in physical pixels for expansion. Align it
+  with the original window and clamp to the work area. Keep the collapsed
+  tab, animation timing and original size for undocking.
+- The shared shader brightened the rim and increased its opacity. Keep that
+  effect only on AddTask. Preserve the glass gradient, clipping and rounded
+  corners on the list, dock and settings page.
+- All 80 Linux tests passed in debug and release. Tests cover the slider's
+  full range, precise typed values, timing, half-width entry, docking at
+  all four edges, DPI scaling and oversized windows. Formatting, strict
+  Clippy, Linux and Windows x64 builds and Windows GNU test compilation
+  passed. Rust 1.101 also passed strict Linux Clippy and release tests.
+  Verified Windows GUI subsystem and DLL imports. Reviewed offscreen ImGui
+  previews with a simulated glass background in `target/half-preview-data/`.
+  Native OpenGL and Windows desktop behavior remain unverified.
+
 ## AddTask typography and adjustable hold duration
 
 - The user's clarification keeps the original glass, transparent editor and

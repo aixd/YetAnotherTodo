@@ -65,7 +65,7 @@ fn show_popup(window: &Window, list: &Window) {
 fn quick_rect(area: dock::Rect, scale: f64) -> dock::Rect {
     // The work area is already in physical pixels. Only scale the minimum
     // width for the localized hint and the font-relative height.
-    let width = (f64::from(area.w) * 0.60).max(360.0 * scale);
+    let width = (f64::from(area.w) * 0.50).max(360.0 * scale);
     area.centered(
         width.round() as i32,
         (QUICK_FALLBACK.height * scale).round() as i32,
@@ -370,9 +370,9 @@ mod tests {
         let attrs = popup_attributes(Language::English.text(Text::AddTask));
         assert!(!attrs.visible && !attrs.decorations && !attrs.resizable);
         assert_eq!(attrs.inner_size, Some(QUICK_FALLBACK.into()));
-        for scale in [1.0, 1.5] {
+        for (scale, expected_width) in [(1.0, 450), (1.5, 540)] {
             let rect = quick_rect(area, scale);
-            assert_eq!(rect.w, 540);
+            assert_eq!(rect.w, expected_width);
             assert_eq!(rect.h, (76.0 * scale) as i32);
             assert_eq!(rect.x - area.x, (area.w - rect.w) / 2);
             assert_eq!(rect.y - area.y, (area.h - rect.h) / 2);
@@ -386,8 +386,8 @@ mod tests {
     }
 
     #[test]
-    fn quick_entry_uses_sixty_percent_of_the_target_work_area_at_every_dpi() {
-        for (width, scale, expected) in [(1920, 1.0, 1152), (2560, 1.5, 1536), (3840, 2.0, 2304)] {
+    fn quick_entry_uses_half_the_target_work_area_at_every_dpi() {
+        for (width, scale, expected) in [(1920, 1.0, 960), (2560, 1.5, 1280), (3840, 2.0, 1920)] {
             let area = dock::Rect {
                 x: -width,
                 y: -150,

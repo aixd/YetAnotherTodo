@@ -59,7 +59,7 @@ impl Language {
             ),
             Active => ("已启用", "Active"),
             Inactive => ("未启用全局快捷键", "Global shortcut off"),
-            HoldDuration => ("长按删除时长", "Hold to delete"),
+            HoldDuration => ("长按删除", "Hold to delete"),
             InvalidHoldDuration => (
                 "请输入 500 到 2500 之间的整数（毫秒）。",
                 "Enter a whole number from 500 to 2500 ms.",

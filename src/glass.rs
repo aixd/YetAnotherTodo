@@ -318,7 +318,7 @@ impl Glass {
                     scale: self.window.scale_factor() as f32,
                     rounding: if self.transparent { CORNER_RADIUS } else { 0.0 },
                     opacity: if !self.transparent { 1.0f32 } else if quick { 0.78 } else { 0.87 },
-                    light: if quick { 0.04f32 } else { 0.14 },
+                    quick: quick,
                     nativeClip: cfg!(target_os = "windows"),
                 },
                 &Default::default(),

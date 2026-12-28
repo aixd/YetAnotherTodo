@@ -256,10 +256,9 @@ impl TodoApp {
     }
 
     pub(super) fn hold_duration_field(&mut self, ui: &Ui) {
+        const STEP_MS: u32 = 50;
         let (min, max) = HOLD_MS.into_inner();
         ui.text(self.language_draft.text(Text::HoldDuration));
-        ui.same_line();
-        ui.text_disabled(format!("{min}–{max} ms"));
 
         let style = ui.clone_style();
         let height = ui.frame_height();
@@ -277,8 +276,11 @@ impl TodoApp {
         pointer_on_hover(ui);
         let active = ui.is_item_active();
         if active {
+            // Snap pointer edits only. Typed and saved values retain millisecond precision.
             let fraction = ((ui.io().mouse_pos[0] - left) / travel).clamp(0.0, 1.0);
-            self.hold_ms_draft = (min + (fraction * (max - min) as f32).round() as u32).to_string();
+            let steps = (max - min) / STEP_MS;
+            let step = (fraction * steps as f32).round() as u32;
+            self.hold_ms_draft = (min + step * STEP_MS).to_string();
         }
         ui.same_line();
         ui.set_next_item_width(input_width);

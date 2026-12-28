@@ -21,7 +21,7 @@ impl Default for Settings {
         Self {
             language: Language::default(),
             add_todo_shortcut: String::new(),
-            hold_to_delete_ms: 1500,
+            hold_to_delete_ms: 1000,
             completion_delay_secs: None,
         }
     }

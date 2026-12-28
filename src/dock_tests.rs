@@ -66,7 +66,41 @@ fn every_edge_shrinks_to_a_reachable_handle_and_expands_inside_the_work_area() {
             assert!(AREA.contains((r.x + r.w - 1, r.y + r.h - 1)));
         }
         assert!(dock.showing_list(t + SLIDE * 2));
+        assert_eq!(dock.rect(t + SLIDE * 2), window);
     }
+}
+
+#[test]
+fn expanded_panel_uses_the_original_client_size_without_applying_dpi_twice() {
+    let t = Instant::now();
+    let window = Rect {
+        x: AREA.x + 10,
+        y: 100,
+        w: 831,
+        h: 890,
+    };
+    // The decorated outer bounds can be larger than the saved client area.
+    let mut dock = Dock::snap(AREA, window, (811, 841), 1.5, t).unwrap();
+    dock.hover(true, t + SLIDE);
+    let panel = dock.rect(t + SLIDE * 2);
+    assert_eq!((panel.w, panel.h), (811, 841));
+    assert_eq!(panel.x, AREA.x);
+    assert_eq!(panel.y, window.y + (window.h - panel.h) / 2);
+    assert_eq!(dock.restore_size, (811, 841));
+}
+
+#[test]
+fn oversized_panel_fits_the_work_area_without_losing_its_restore_size() {
+    let t = Instant::now();
+    let window = Rect {
+        w: 2000,
+        h: 1200,
+        ..AREA
+    };
+    let mut dock = Dock::snap(AREA, window, (2000, 1200), 1.0, t).unwrap();
+    dock.reveal_added(t + SLIDE);
+    assert_eq!(dock.rect(t + SLIDE * 2), AREA);
+    assert_eq!(dock.restore_size, (2000, 1200));
 }
 
 #[test]
