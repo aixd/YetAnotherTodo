@@ -1,5 +1,5 @@
 use super::{TodoApp, WindowAction};
-use crate::i18n::Text;
+use crate::{i18n::Text, settings::HOLD_MS, task_input::VISIBLE_LINES};
 use imgui::{Condition, StyleColor, Ui};
 
 const BLUE: [f32; 4] = [0.13, 0.36, 0.91, 1.0];
@@ -255,9 +255,83 @@ impl TodoApp {
         }
     }
 
+    pub(super) fn hold_duration_field(&mut self, ui: &Ui) {
+        let (min, max) = HOLD_MS.into_inner();
+        ui.text(self.language_draft.text(Text::HoldDuration));
+        ui.same_line();
+        ui.text_disabled(format!("{min}–{max} ms"));
+
+        let style = ui.clone_style();
+        let height = ui.frame_height();
+        let radius = height * 0.32;
+        let input_width = ui.calc_text_size("00000")[0] + 2.0 * style.frame_padding[0];
+        let width = (ui.content_region_avail()[0]
+            - input_width
+            - ui.calc_text_size("ms")[0]
+            - 2.0 * style.item_spacing[0])
+            .max(2.0 * radius + 1.0);
+        let [x, y] = ui.cursor_screen_pos();
+        let left = x + radius;
+        let travel = width - 2.0 * radius;
+        ui.invisible_button("##hold-slider", [width, height]);
+        pointer_on_hover(ui);
+        let active = ui.is_item_active();
+        if active {
+            let fraction = ((ui.io().mouse_pos[0] - left) / travel).clamp(0.0, 1.0);
+            self.hold_ms_draft = (min + (fraction * (max - min) as f32).round() as u32).to_string();
+        }
+        ui.same_line();
+        ui.set_next_item_width(input_width);
+        ui.input_text("##hold-ms", &mut self.hold_ms_draft)
+            .auto_select_all(true)
+            .chars_decimal(true)
+            .build();
+        ui.same_line();
+        ui.text_disabled("ms");
+
+        // Draw after editing so a typed value moves the thumb in this frame.
+        // Allow partial numbers while typing, but never commit them.
+        let draft = self.draft_hold_ms();
+        if draft.is_ok() && self.settings_error == Some(Text::InvalidHoldDuration) {
+            self.settings_error = None;
+        }
+        let ms = draft.unwrap_or(self.settings.hold_to_delete_ms);
+        let fraction = (ms - min) as f32 / (max - min) as f32;
+        let mid = y + height * 0.5;
+        let thumb = left + fraction * travel;
+        let alpha = style.alpha;
+        let draw = ui.get_window_draw_list();
+        let track = |end, color| {
+            draw.add_rect([left, mid - 3.0], [end, mid + 3.0], color)
+                .rounding(3.0)
+                .filled(true)
+                .build();
+        };
+        track(left + travel, [0.16, 0.27, 0.46, 0.20 * alpha]);
+        if thumb > left {
+            track(thumb, [BLUE[0], BLUE[1], BLUE[2], alpha]);
+        }
+        draw.add_circle(
+            [thumb, mid + 1.0],
+            radius + 1.0,
+            [0.1, 0.2, 0.4, 0.22 * alpha],
+        )
+        .filled(true)
+        .build();
+        let knob = if active {
+            [0.88, 0.94, 1.0, alpha]
+        } else {
+            [1.0, 1.0, 1.0, alpha]
+        };
+        draw.add_circle([thumb, mid], radius, knob)
+            .filled(true)
+            .build();
+    }
+
     pub fn draw_quick(&mut self, ui: &Ui) {
         use imgui::StyleVar;
         let [w, h] = ui.io().display_size;
+        let base_line = ui.text_line_height();
         let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
         let _frame = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
@@ -269,13 +343,20 @@ impl TodoApp {
             .build(|| {
                 const BUTTON: f32 = 40.0;
                 let arrow_x = w - BUTTON - 16.0;
-                let lines = self.draft.split('\n').take(3).count() as f32;
+                let width = (arrow_x - 20.0).max(32.0);
+                let [pad_x, pad_y] = ui.clone_style().frame_padding;
+                let lines = self.draft.split('\n').take(VISIBLE_LINES).count() as f32;
+                // Preserve the glass and arrow geometry. Fit the larger text
+                // into the available space before the editor starts scrolling.
+                let max_line = ((h - 2.0 * pad_y) / lines).floor().max(1.0);
+                let scale = crate::fonts::quick_scale().min(max_line / base_line);
+                ui.set_window_font_scale(scale);
                 let text_height = ui.text_line_height() * lines;
-                let inset = ((h - text_height) * 0.5 - 7.0).max(2.0).floor();
+                let inset = ((h - text_height) * 0.5 - pad_y).max(0.0).floor();
                 ui.set_cursor_pos([12.0, inset]);
                 let content = {
                     let _disabled = ui.begin_disabled(self.retry_quick);
-                    self.editor(ui, [(arrow_x - 20.0).max(32.0), h - 2.0 * inset])
+                    self.editor(ui, [width, h - 2.0 * inset])
                 };
                 if self.draft.is_empty() {
                     let (color, hint) = if self.retry_quick {
@@ -289,8 +370,11 @@ impl TodoApp {
                             self.language().text(Text::Placeholder),
                         )
                     };
-                    ui.get_window_draw_list()
-                        .add_text([25.0, inset + 7.0], color, hint);
+                    let available = (width - 2.0 * pad_x).max(1.0);
+                    let fit = (available / ui.calc_text_size(hint)[0]).min(1.0);
+                    ui.set_window_font_scale(scale * fit);
+                    let y = ((h - ui.text_line_height()) * 0.5).floor();
+                    ui.get_window_draw_list().add_text([25.0, y], color, hint);
                 }
                 ui.set_cursor_pos([arrow_x, (h - BUTTON) / 2.0]);
                 let add = icon_button(ui, "##submit", Icon::Submit, BUTTON);

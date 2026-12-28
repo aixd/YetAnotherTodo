@@ -323,14 +323,29 @@ const LIST: [f32; 2] = [540.0, 560.0];
 const PANEL: [f32; 2] = [380.0, 436.0];
 
 fn with_ui(test: impl FnOnce(&mut imgui::Context)) {
+    with_ui_scale(1.0, test);
+}
+
+fn with_ui_scale(raster_scale: f32, test: impl FnOnce(&mut imgui::Context)) {
     let _guard = IMGUI_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut context = imgui::Context::create();
     context.set_ini_filename(None);
     context.io_mut().display_size = LIST;
     crate::glass::style(&mut context);
-    crate::fonts::configure(&mut context, 1.0);
+    crate::fonts::configure(&mut context, raster_scale);
     context.fonts().build_alpha8_texture();
+    context.fonts().clear_tex_data();
     test(&mut context);
+}
+
+fn clip_rects(frame: &imgui::DrawData) -> impl Iterator<Item = [f32; 4]> {
+    frame
+        .draw_lists()
+        .flat_map(|list| list.commands())
+        .filter_map(|cmd| match cmd {
+            imgui::DrawCmd::Elements { cmd_params, .. } => Some(cmd_params.clip_rect),
+            _ => None,
+        })
 }
 
 // Drive real controls and sample both mouse down (drag) and release (click).
@@ -604,6 +619,45 @@ fn hold_deletes_only_at_1500_ms_then_shatters_once_and_keeps_the_next_row() {
 }
 
 #[test]
+fn saved_hold_duration_controls_both_fill_and_deletion_in_each_list() {
+    with_ui(|ctx| {
+        for compact in [false, true] {
+            for ms in [500, 1234, 2500] {
+                let dir = TestDirectory::new();
+                let mut app = app_with_tasks(&dir, &["Keep until the bar fills"]);
+                app.set_settings_open(true);
+                app.hold_ms_draft = ms.to_string();
+                app.save_settings(|_| panic!("unchanged shortcut"));
+                let mut app = TodoApp::load_from(dir.task_path()).unwrap();
+                let start = Instant::now();
+                let duration = Duration::from_millis(ms);
+                begin_hold(ctx, &mut app, start, compact, [100.0, 90.0]);
+                let middle = ctx.io().display_size[0] / 2.0;
+                app.list_window(ctx.frame(), compact, start + duration / 2);
+                assert!(
+                    clip_rects(ctx.render()).any(|rect| (rect[2] - middle).abs() < 0.1),
+                    "missing halfway fill for {ms} ms"
+                );
+                let end = start + duration;
+                pointer_frame(ctx, &mut app, end - Duration::from_millis(1), compact);
+                assert!(!app.tasks[0].done);
+                pointer_frame(ctx, &mut app, end, compact);
+                assert_eq!(app.tasks[0].phase(end), Phase::Breaking(0.0));
+                assert!(
+                    TodoApp::load_from(dir.task_path())
+                        .unwrap()
+                        .tasks
+                        .is_empty()
+                );
+                ctx.io_mut()
+                    .add_mouse_button_event(imgui::MouseButton::Left, false);
+                pointer_frame(ctx, &mut app, end, compact);
+            }
+        }
+    });
+}
+
+#[test]
 fn releasing_early_cancels_and_a_fresh_hold_restarts_at_zero() {
     with_ui(|ctx| {
         let dir = TestDirectory::new();
@@ -669,6 +723,7 @@ fn interrupted_holds_cannot_finish_in_a_hidden_list_or_after_a_row_change() {
             app.hold = Some(super::Hold {
                 id: app.tasks[0].id,
                 started: start,
+                duration: Duration::from_millis(1500),
             });
             cancel(&mut app);
             app.tick(start + Duration::from_secs(5));
@@ -789,10 +844,7 @@ fn row_dividers_fill_and_shatter_follow_the_rendered_bounds() {
             if data.draw_lists_count() == 0 {
                 return (height, data.total_vtx_count, false);
             }
-            let clipped_at_half = data.draw_lists().flat_map(|l| l.commands()).any(|cmd| {
-                matches!(cmd, imgui::DrawCmd::Elements { cmd_params, .. }
-                    if (cmd_params.clip_rect[2] - halfway).abs() < 0.1)
-            });
+            let clipped_at_half = clip_rects(data).any(|rect| (rect[2] - halfway).abs() < 0.1);
             (height, data.total_vtx_count, clipped_at_half)
         };
         let (height, plain, _) = row(Phase::Idle, false);
@@ -807,6 +859,39 @@ fn row_dividers_fill_and_shatter_follow_the_rendered_bounds() {
         let (late, _, _) = row(Phase::Breaking(0.8), true);
         assert!(late > 0.0 && late < height);
         assert_eq!(row(Phase::Gone, true), (0.0, 0, false));
+    });
+}
+
+#[test]
+fn quick_entry_enlarges_type_while_fitting_three_lines_before_the_arrow() {
+    with_ui_scale(crate::fonts::quick_scale(), |ctx| {
+        let dir = TestDirectory::new();
+        let mut app = app_with_tasks(&dir, &[]);
+        let padding = ctx.style().frame_padding[1];
+        for (width, height) in [(1152.0, 76.0), (360.0, 76.0), (320.0, 64.0)] {
+            ctx.io_mut().display_size = [width, height];
+            for (lines, text) in [
+                (1.0, "中文"),
+                (2.0, "中文\nTask"),
+                (3.0, "中文\nTask\n第三行"),
+            ] {
+                app.set_quick(true);
+                app.draft = text.to_owned();
+                draw_frames(&mut app, ctx, 3);
+                let ui = ctx.frame();
+                app.draw_quick(ui);
+                assert_eq!(ui.text_line_height(), crate::fonts::LINE_HEIGHT);
+                let [left, top, right, bottom] = clip_rects(ctx.render())
+                    .find(|rect| rect[0] > 0.0)
+                    .expect("missing multiline editor");
+                assert_eq!((left, right), (12.0, width - 64.0));
+                assert_eq!(top + bottom, height);
+                let text_height = bottom - top - 2.0 * padding;
+                let expected = (lines * 28.0_f32).min(height - 2.0 * padding);
+                assert!((text_height - expected).abs() < lines);
+                app.set_quick(false);
+            }
+        }
     });
 }
 
@@ -1052,6 +1137,83 @@ fn failed_deletion_stays_visible_and_only_shatters_after_a_successful_retry() {
 }
 
 #[test]
+fn hold_slider_and_number_field_edit_the_same_draft_without_enter() {
+    with_ui(|ctx| {
+        for (size, y) in [(LIST, 352.0), (PANEL, 312.0)] {
+            let dir = TestDirectory::new();
+            let mut app = app_with_tasks(&dir, &[]);
+            let draw = if size == PANEL {
+                TodoApp::draw_panel
+            } else {
+                TodoApp::draw
+            };
+            let frame = |ctx: &mut imgui::Context, app: &mut TodoApp| {
+                draw(app, ctx.frame());
+                ctx.render();
+            };
+            ctx.io_mut().display_size = size;
+            app.set_settings_open(true);
+            ctx.io_mut().add_mouse_pos_event([25.0, y]);
+            for _ in 0..16 {
+                frame(ctx, &mut app);
+            }
+            ctx.io_mut()
+                .add_mouse_button_event(imgui::MouseButton::Left, true);
+            frame(ctx, &mut app);
+            assert_eq!(app.hold_ms_draft, "500");
+            ctx.io_mut().add_mouse_pos_event([size[0] - 50.0, y]);
+            frame(ctx, &mut app);
+            assert_eq!(app.hold_ms_draft, "2500");
+            ctx.io_mut()
+                .add_mouse_button_event(imgui::MouseButton::Left, false);
+            frame(ctx, &mut app);
+
+            click(ctx, &mut app, draw, size, [size[0] - 80.0, y]);
+            for ch in "1237".chars() {
+                ctx.io_mut().add_input_character(ch);
+                frame(ctx, &mut app);
+            }
+            assert_eq!(app.draft_hold_ms(), Ok(1237));
+            assert_eq!(app.settings.hold_to_delete_ms, 1500);
+            assert!(!dir.task_path().with_file_name("settings.json").exists());
+            click(ctx, &mut app, draw, size, [25.0, y]);
+            assert_eq!(app.draft_hold_ms(), Ok(500));
+            app.save_settings(|_| panic!("unchanged shortcut"));
+            assert_eq!(app.settings.hold_to_delete_ms, 500);
+        }
+    });
+}
+
+#[test]
+fn invalid_hold_duration_blocks_settings_and_shortcut_changes_until_corrected() {
+    let dir = TestDirectory::new();
+    let mut app = app_with_tasks(&dir, &[]);
+    app.set_settings_open(true);
+    app.shortcut_draft = "Ctrl+Alt+T".into();
+    for invalid in [
+        "",
+        "4",
+        "499",
+        "2501",
+        "-1000",
+        "1.5",
+        "700ms",
+        "999999999999",
+    ] {
+        app.hold_ms_draft = invalid.into();
+        app.save_settings(|_| panic!("invalid draft must not rebind a shortcut"));
+        assert_eq!(app.settings_error, Some(Text::InvalidHoldDuration));
+        assert!(app.settings_open);
+        assert_eq!(app.settings.hold_to_delete_ms, 1500);
+        assert!(!dir.task_path().with_file_name("settings.json").exists());
+    }
+    app.hold_ms_draft = "875".into();
+    app.save_settings(|_| Ok(()));
+    assert_eq!(app.settings_error, None);
+    assert_eq!(app.settings.hold_to_delete_ms, 875);
+}
+
+#[test]
 fn fresh_settings_have_no_completion_delay_and_describe_the_gestures_in_both_languages() {
     let dir = TestDirectory::new();
     let mut app = app_with_tasks(&dir, &[]);
@@ -1060,8 +1222,10 @@ fn fresh_settings_have_no_completion_delay_and_describe_the_gestures_in_both_lan
         serde_json::from_slice(&fs::read(dir.task_path().with_file_name("settings.json")).unwrap())
             .unwrap();
     assert!(saved.get("completion_delay_secs").is_none());
+    assert_eq!(saved["hold_to_delete_ms"], 1500);
     for language in [Language::Chinese, Language::English] {
-        assert!(language.text(Text::TaskGestures).contains("1.5"));
+        assert!(!language.text(Text::TaskGestures).contains("1.5"));
+        assert!(language.text(Text::InvalidHoldDuration).contains("2500"));
     }
 }
 
@@ -1074,6 +1238,9 @@ fn invalid_saved_delay_is_reported_without_overwriting_settings() {
     for text in [
         r#"{"completion_delay_secs":0}"#,
         r#"{"completion_delay_secs":-1}"#,
+        r#"{"hold_to_delete_ms":499}"#,
+        r#"{"hold_to_delete_ms":2501}"#,
+        r#"{"hold_to_delete_ms":1010.5}"#,
     ] {
         fs::write(&settings_path, text).unwrap();
         assert!(TodoApp::load_from(directory.task_path()).is_err());
@@ -1168,6 +1335,7 @@ fn settings_save_failure_restores_the_previous_shortcut_and_keeps_all_drafts_for
     app.set_settings_open(true);
     app.shortcut_draft = "Ctrl+Alt+U".into();
     app.language_draft = Language::English;
+    app.hold_ms_draft = "1925".into();
     let temp = path.with_file_name("settings.json.tmp");
     fs::create_dir(&temp).unwrap();
     let mut bindings = Vec::new();
@@ -1180,6 +1348,8 @@ fn settings_save_failure_restores_the_previous_shortcut_and_keeps_all_drafts_for
     assert!(app.settings_active());
     assert_eq!(app.shortcut(), "Ctrl+Alt+T");
     assert_eq!(app.language(), Language::Chinese);
+    assert_eq!(app.settings.hold_to_delete_ms, 1500);
+    assert_eq!(app.hold_ms_draft, "1925");
     fs::remove_dir(temp).unwrap();
     app.save_settings(|text| {
         assert_eq!(text, "Ctrl+Alt+U");
@@ -1190,6 +1360,7 @@ fn settings_save_failure_restores_the_previous_shortcut_and_keeps_all_drafts_for
     let saved = TodoApp::load_from(path).unwrap();
     assert_eq!(saved.shortcut(), "Ctrl+Alt+U");
     assert_eq!(saved.language(), Language::English);
+    assert_eq!(saved.settings.hold_to_delete_ms, 1925);
 }
 
 #[test]
@@ -1248,6 +1419,7 @@ fn changing_language_upgrades_old_settings_without_touching_tasks_or_preferences
     assert_eq!(saved["language"], "en");
     assert_eq!(saved["add_todo_shortcut"], "Ctrl+Alt+T");
     assert_eq!(saved["completion_delay_secs"], 13);
+    assert_eq!(saved["hold_to_delete_ms"], 1500);
     app.save_settings(|_| Ok(()));
     app.shortcut_draft = "Ctrl+Alt+S".into();
     app.save_settings(|_| Ok(()));
@@ -1335,15 +1507,18 @@ fn cancelling_settings_restores_all_fields_without_writing() {
     let directory = TestDirectory::new();
     let mut app = app_with_tasks(&directory, &[]);
     app.shortcut_draft = "Ctrl+Alt+T".into();
+    app.hold_ms_draft = "825".into();
     app.save_settings(|_| Ok(()));
     let path = directory.task_path().with_file_name("settings.json");
     let old = fs::read(&path).unwrap();
     app.set_settings_open(true);
     app.shortcut_draft = "Ctrl+Alt+U".into();
     app.language_draft = Language::English;
+    app.hold_ms_draft = "2500".into();
     app.set_settings_open(false);
     app.set_settings_open(true);
     assert_eq!(app.shortcut_draft, "Ctrl+Alt+T");
     assert_eq!(app.language_draft, Language::Chinese);
+    assert_eq!(app.hold_ms_draft, "825");
     assert_eq!(fs::read(path).unwrap(), old);
 }

@@ -22,11 +22,13 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Retract the floating list sooner and faster on pointer leave | Implemented and tested |
 | Drag the list from any non-interactive area | Implemented, native dragging check pending |
 | Minimal Quick add with a right-arrow submit button | Implemented |
+| Enlarge only the AddTask text and hint, preserving the original glass and dimensions | Implemented with multiline fitting |
 | Configurable global shortcut for centered glass quick entry | Implemented; native desktop checks pending |
 | Floating list with animated edge docking and hover expansion | Implemented; native desktop checks pending |
 | Chinese text input in the new-task field | Implemented; native IME interaction checks pending |
 | Portable releases with Chinese font included | Implemented; font embedded in each executable |
-| Hold a task for 1.5 seconds to delete it without a checkbox | Implemented in both lists with early cancellation |
+| Hold a task to delete it without a checkbox | Implemented in both lists with early cancellation |
+| Adjust hold time with a left slider and right millisecond field | Implemented with live sync from 500 to 2500 ms, default 1500 ms |
 | Press Enter once in an empty editor to dismiss it | Implemented for Enter and keypad Enter |
 | Multiline task content with double Enter to submit | Implemented |
 | Launch on Windows without a command prompt window | Implemented |
@@ -40,7 +42,7 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Add a light separator between adjacent tasks | Implemented in both lists |
 | Persistent Simplified Chinese and English language choice | Implemented, including migration and rollback on save errors |
 | Remove hover tips and use the clickable hand cursor | Implemented and tested in ImGui and the cursor mapper |
-| Expand regression tests for the revised UI and settings | 74 passed on Linux, Windows test build passed |
+| Expand regression tests for the revised UI and settings | 78 passed on Linux, Windows test build passed |
 
 ## Existing demo behavior
 
@@ -48,7 +50,7 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 - Enter closes a blank editor. With content, Enter inserts a line and double
   Enter or the arrow submits the task.
 - Double-click a task to copy it. Dragging the text still moves the list.
-- Hold a task for 1.5 seconds to delete it. Release early to cancel.
+- Hold a task to delete it. The default is 1500 ms. Release early to cancel.
 - Save tasks locally and reload them on startup.
 
 The user supplied Windows screenshots of the previous glass layout. Native
@@ -74,6 +76,8 @@ checks of the revised frame and controls are pending.
 - Center the editor on the pointer's monitor at 60% of the available
   width. Keep it 76 logical pixels tall. Focus the saved draft or show
   “连续按两次回车添加任务” in Chinese and “Press Enter twice to add a task” in English.
+- Preserve the transparent field and arrow position. Enlarge the type for
+  one or two lines and fit three visible lines before scrolling.
 - Keep Chinese input and multiline editing. Double Enter or the right arrow
   saves and dismisses. Escape and focus loss keep the draft. Failed saves
   offer a retry without duplicating the task.
@@ -158,9 +162,12 @@ machine's installed fonts or temporary dependency changes.
 
 - Double-click the same row to copy its full text. Only a successful clipboard
   write triggers two soft blue flashes. Holding the second click cannot delete.
-- The 1.5-second hold replaces checkboxes and the old completion timer. Fill the
-  row from left to right. Cancel on early release, leaving the row, dragging,
-  scrolling, loss of focus, Quick add or Settings.
+- In Settings, drag the slider or type an integer from 500 to 2500 ms.
+  Valid edits move the thumb immediately. Save applies the duration to both
+  lists and persists `hold_to_delete_ms`. Cancel restores the saved value.
+- Fill the row from left to right over the selected duration. Cancel on
+  early release, leaving the row, dragging, scrolling, loss of focus,
+  Quick add or Settings.
 - Remove the task from `tasks.json` only at the threshold. After saving, scatter
   the letters and glass fragments and close the gap over 360 ms. The next task
   requires a fresh press. On failure, keep the row visible and offer **Retry save**.

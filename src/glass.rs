@@ -19,7 +19,7 @@ use glium::{
     },
 };
 use glutin_winit::{DisplayBuilder, GlWindow};
-use imgui::{Context, SharedFontAtlas, StyleColor, SuspendedContext};
+use imgui::{Context, StyleColor, SuspendedContext};
 use imgui_glium_renderer::Renderer;
 use imgui_winit_support::{HiDpiMode, WinitPlatform};
 use std::{error::Error, time::Instant};
@@ -200,23 +200,22 @@ impl Glass {
     pub fn new(
         events: &EventLoop<u32>,
         attrs: WindowAttributes,
-        atlas: SharedFontAtlas,
-        font_scale: Option<f32>,
+        raster_scale: f32,
     ) -> Result<Self> {
         let (window, display, transparent) = create_window(events, attrs)?;
-        let mut ctx = Context::create_with_shared_font_atlas(atlas);
+        let mut ctx = Context::create();
         ctx.set_ini_filename(None);
         ctx.set_clipboard_backend(Clipboard::default());
         style(&mut ctx);
         let mut platform = WinitPlatform::new(&mut ctx);
         platform.attach_window(ctx.io_mut(), &window, HiDpiMode::Default);
-        if let Some(scale) = font_scale {
-            ctx.io_mut().font_global_scale = 1.0 / scale;
-        } else {
-            fonts::configure(&mut ctx, window.scale_factor() as f32);
-        }
+        // Rasterize the larger entry glyphs at their display size. Limit extra
+        // atlas memory on HiDPI screens without reducing the native list scale.
+        let scale = window.scale_factor() as f32;
+        fonts::configure(&mut ctx, (scale * raster_scale).min(2.0).max(scale));
         let ime = InputMethod::install(ctx.io_mut());
         let renderer = Renderer::new(&mut ctx, &display)?;
+        ctx.fonts().clear_tex_data();
         let shader = Program::from_source(
             &display,
             "#version 150

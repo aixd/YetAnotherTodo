@@ -29,7 +29,11 @@ use std::{
 };
 
 // Used while hidden and when the window system cannot identify a monitor.
-const QUICK_FALLBACK: LogicalSize<f64> = LogicalSize::new(760.0, 76.0);
+// Leave one base line of space for padding around the visible task lines.
+const QUICK_FALLBACK: LogicalSize<f64> = LogicalSize::new(
+    760.0,
+    fonts::LINE_HEIGHT as f64 * (task_input::VISIBLE_LINES + 1) as f64,
+);
 const LIST_SIZE: LogicalSize<f64> = LogicalSize::new(540.0, 560.0);
 
 fn popup_attributes(title: &str) -> winit::window::WindowAttributes {
@@ -60,7 +64,7 @@ fn show_popup(window: &Window, list: &Window) {
 
 fn quick_rect(area: dock::Rect, scale: f64) -> dock::Rect {
     // The work area is already in physical pixels. Only scale the minimum
-    // width for the localized hint and the fixed height of the editor.
+    // width for the localized hint and the font-relative height.
     let width = (f64::from(area.w) * 0.60).max(360.0 * scale);
     area.centered(
         width.round() as i32,
@@ -147,22 +151,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     }));
     let mut shortcuts = shortcut::Shortcuts::new();
     app.restore_shortcut(|text| apply_shortcut(&mut shortcuts, text));
-    let atlas = imgui::SharedFontAtlas::create();
     let language = app.language();
-    let mut list = Glass::new(
-        &event_loop,
-        window_attributes(language, app.pinned()),
-        atlas.clone(),
-        None,
-    )?;
+    let mut list = Glass::new(&event_loop, window_attributes(language, app.pinned()), 1.0)?;
     list.window
         .set_min_inner_size(Some(floating::MIN_LIST_SIZE));
-    let font_scale = Some(list.window.scale_factor() as f32);
     let mut quick = Glass::new(
         &event_loop,
         popup_attributes(language.text(Text::AddTask)),
-        atlas,
-        font_scale,
+        fonts::quick_scale(),
     )?;
     list.window.set_visible(true);
     let mut floating = floating::Floating::default();

@@ -1,9 +1,14 @@
 use imgui::{FontConfig, FontGlyphRanges, FontId, FontSource};
 
 pub const LICENSE: &str = include_str!("../assets/fonts/OFL.txt");
+pub const LINE_HEIGHT: f32 = 19.0;
+
+pub fn quick_scale() -> f32 {
+    (LINE_HEIGHT * 1.5).floor() / LINE_HEIGHT
+}
 
 pub fn configure(context: &mut imgui::Context, scale: f32) -> FontId {
-    let size = 19.0 * scale;
+    let size = LINE_HEIGHT * scale;
     // Use the same proportional typeface for the controls and Chinese text.
     let font = context.fonts().add_font(&[FontSource::TtfData {
         // Embed the permanent, licensed font asset in every build. Chinese

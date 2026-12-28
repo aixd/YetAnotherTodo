@@ -20,9 +20,32 @@ agents to commit each completed, verified change locally without a reminder.
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## AddTask typography and adjustable hold duration
+
+- The user's clarification keeps the original glass, transparent editor and
+  submit arrow. Enlarge only the hint and input text. Derive bar height from
+  three base lines plus one for padding, preserving 76 logical pixels at the
+  current font size. Use a 28-pixel line for one or two lines, fit three
+  lines to the available height, then scroll. Fit long hints to narrow bars.
+- Rasterize the larger glyphs in the popup's own font atlas for sharper text.
+  Keep the list at its original scale and free CPU texture data after upload.
+- Both Settings layouts offer a slider and direct entry for 500–2500 ms.
+  Valid input updates the slider immediately. Save validates the draft before
+  rebinding shortcuts and persists `hold_to_delete_ms`. Cancel and failed
+  saves preserve the active duration. Missing values default to 1500 ms.
+  Keep `completion_delay_secs` independent for older settings files.
+- Capture the saved duration at mouse down for both the fill and deletion.
+  Tests check the halfway fill and exact threshold at 500, 1234 and 2500 ms
+  in both lists, editing, rollback, persistence and multiline sizing.
+- All 78 Linux tests passed in debug and release. Formatting, strict Clippy,
+  Linux and Windows x64 release builds and Windows GNU test compilation passed.
+  Verified the Windows GUI subsystem and DLL imports. Rust 1.101 also passed
+  strict Linux Clippy and release tests. Reviewed offscreen Chinese and English
+  previews in `target/new-preview/`. Native Windows interaction remains untested.
+
 ## Hold to delete, copy feedback and compact quick entry
 
-- The latest screenshot replaces checkboxes and delayed completion with a
+- The earlier screenshot replaces checkboxes and delayed completion with a
   1.5-second left-button hold. Keep tasks on disk until the hold finishes
   over the same row. Cancel on release, dragging, scrolling, pointer exit,
   focus loss or opening another view. A sustained press can delete only one

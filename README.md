@@ -20,7 +20,7 @@ retain their normal mouse behavior.
   for a new line. Press **Enter twice** or click **→** to save.
 - Double-click task text in either list to copy the full task to the system
   clipboard, including line breaks. The copied row flashes twice.
-- Hold the left mouse button on a task for **1.5 seconds** to delete it.
+- Hold the left mouse button on a task to delete it. The default is **1.5 seconds**.
   Release early or drag to cancel.
 - Tasks save locally after each change.
 
@@ -39,8 +39,8 @@ settings form fades in below the same toolbar. The toolbar buttons and its
 drag area stay active. Quick entry pauses until you return to the list.
 
 Preview **简体中文** (default) or **English** under **界面语言 / Language**.
-Click the **green check** at the bottom right to save the language and global
-shortcut in `settings.json` next to `tasks.json`.
+Click the **green check** at the bottom right to save the language, global
+shortcut and hold duration in `settings.json` next to `tasks.json`.
 The **red ×** at the bottom left, Escape or the gear discards pending changes.
 The × on the **top toolbar** quits the app. Existing task text stays unchanged.
 
@@ -56,9 +56,14 @@ Enter or pasting text with blank lines does not submit. You can also click →.
 
 ## Hold to delete
 
+Under **长按删除时长 / Hold to delete** in Settings, drag the slider on the left
+or type a whole number from **500 to 2500 ms** on the right. The two controls
+update together as you type. Click the green check to apply the duration to
+both lists. Older settings default to 1500 ms.
+
 The row fills from left to right as you hold. Releasing early, leaving the row,
 scrolling or moving the window cancels the hold and leaves the saved task intact.
-After 1.5 seconds the task leaves `tasks.json`. The row shatters and the gap
+When the row fills, the task leaves `tasks.json`. The row shatters and the gap
 closes over 360 ms. Continuing to hold does not delete the next task.
 
 If saving fails, the row stays visible with an error and **Retry save**.
@@ -88,9 +93,10 @@ Global add-task shortcut** and click the green check.
 While the app is running and Settings is closed, the shortcut centers a glass
 bar on the display under the pointer. The bar spans 60% of the
 available width and is 76 logical pixels tall. On narrow displays, it keeps
-at least 360 logical pixels of width when space permits. It contains a focused
-multiline field and a right arrow. Press Enter twice or click the arrow to
-save and dismiss.
+at least 360 logical pixels of width when space permits. The transparent
+editor uses larger text for the hint and the first two lines. At three lines,
+the text scales down to fit. Longer tasks scroll inside the same glass bar.
+Press Enter twice or click the right arrow to save and dismiss.
 Escape or clicking away hides the editor and keeps the draft for this session.
 If saving fails, the placeholder prompts you to click the arrow to retry.
 
@@ -179,20 +185,22 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 74 Linux tests use temporary directories and do not touch your saved tasks or
+The 78 Linux tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
 window. They also verify Chinese glyph coverage, IME composition/confirmation,
 Chinese text entry and persistence, cancellation, and composition key handling.
-Deletion tests cover the 1.5-second threshold, early releases, movement, scrolling,
-row identity, shatter timing, legacy settings and recovery from save errors.
+Deletion tests cover slider and numeric edits, invalid values, the default and
+custom thresholds, fill progress, early releases, movement, scrolling, row
+identity, shatter timing, legacy settings and recovery from save errors.
 They advance a supplied monotonic clock without sleeping.
 Clipboard tests simulate successful and failed writes and verify both flashes.
 Multiline tests cover double Enter, held keys, pasted blank lines, caret/selection
 changes, focus resets, Unicode content, and real ImGui entry and persistence.
 Window configuration tests check the platform-specific native decoration setting.
-Quick entry tests cover blank Enter, draft handoff, focus, arrow submission and save retries.
+Quick entry tests cover text sizing, blank Enter, draft handoff, focus, arrow
+submission and save retries.
 Headless checks exercise the fixed toolbar, pinning, fades, cursor changes, Ctrl+N,
 language preview, cancellation, failed preference writes and gestures on
 multiline and wrapped rows. Geometry tests cover the

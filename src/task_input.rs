@@ -1,5 +1,7 @@
 use imgui::{InputTextCallbackHandler, InputTextMultilineCallback, Key, TextCallbackData, Ui};
 
+pub const VISIBLE_LINES: usize = 3;
+
 struct EnterSnapshot {
     text: String,
     cursor: usize,

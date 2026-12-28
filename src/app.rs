@@ -1,6 +1,6 @@
 use crate::{
     i18n::{Language, Text},
-    settings::Settings,
+    settings::{HOLD_MS, Settings},
     task_input::EditorAction,
 };
 #[path = "panels.rs"]
@@ -17,12 +17,11 @@ use std::{
 };
 use task_row::Phase;
 
-const HOLD_TO_DELETE: Duration = Duration::from_millis(1500);
-
 #[derive(Clone, Copy)]
 struct Hold {
     id: usize,
     started: Instant,
+    duration: Duration,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -60,6 +59,7 @@ pub struct TodoApp {
     save_error: Option<String>,
     settings: Settings,
     shortcut_draft: String,
+    hold_ms_draft: String,
     language_draft: Language,
     shortcut_error: Option<Text>,
     settings_error: Option<Text>,
@@ -110,6 +110,7 @@ impl TodoApp {
             path,
             save_error: None,
             language_draft: settings.language,
+            hold_ms_draft: settings.hold_to_delete_ms.to_string(),
             settings,
             shortcut_draft,
             shortcut_error: None,
@@ -225,6 +226,7 @@ impl TodoApp {
             self.language_draft = self.language();
             self.shortcut_draft
                 .clone_from(&self.settings.add_todo_shortcut);
+            self.hold_ms_draft = self.settings.hold_to_delete_ms.to_string();
             self.settings_error = self.shortcut_error;
         }
     }
@@ -239,6 +241,15 @@ impl TodoApp {
         }
     }
 
+    fn draft_hold_ms(&self) -> Result<u32, Text> {
+        self.hold_ms_draft
+            .trim()
+            .parse()
+            .ok()
+            .filter(|ms| HOLD_MS.contains(ms))
+            .ok_or(Text::InvalidHoldDuration)
+    }
+
     fn commit_settings(
         &mut self,
         apply: &mut impl FnMut(&str) -> Result<(), Text>,
@@ -246,6 +257,7 @@ impl TodoApp {
         let candidate = Settings {
             language: self.language_draft,
             add_todo_shortcut: self.shortcut_draft.trim().to_owned(),
+            hold_to_delete_ms: self.draft_hold_ms()?,
             completion_delay_secs: self.settings.completion_delay_secs,
         };
         let bind = candidate.add_todo_shortcut != self.shortcut() || self.shortcut_error.is_some();
@@ -453,6 +465,7 @@ impl TodoApp {
             ui.text_wrapped(format!("{}  {}", lang.text(Text::Active), self.shortcut()));
         }
         divider();
+        self.hold_duration_field(ui);
         ui.text_wrapped(lang.text(Text::TaskGestures));
     }
 
@@ -474,7 +487,7 @@ impl TodoApp {
             for (index, task) in self.tasks.iter().enumerate() {
                 let phase = if let Some(hold) = self.hold.filter(|hold| hold.id == task.id) {
                     let elapsed = now.saturating_duration_since(hold.started);
-                    Phase::Filling(elapsed.div_duration_f32(HOLD_TO_DELETE).min(1.0))
+                    Phase::Filling(elapsed.div_duration_f32(hold.duration).min(1.0))
                 } else {
                     task.phase(now)
                 };
@@ -515,13 +528,17 @@ impl TodoApp {
                 return true;
             }
             self.pressed_task = Some(id);
-            self.hold = Some(Hold { id, started: now });
+            self.hold = Some(Hold {
+                id,
+                started: now,
+                duration: Duration::from_millis(self.settings.hold_to_delete_ms.into()),
+            });
         } else if !ui.is_mouse_down(Left) {
             self.hold = None;
         } else if let Some(hold) = self.hold {
             if hovered != Some(hold.id) {
                 self.cancel_task_press();
-            } else if now.saturating_duration_since(hold.started) >= HOLD_TO_DELETE {
+            } else if now.saturating_duration_since(hold.started) >= hold.duration {
                 self.cancel_task_press();
                 if let Some(task) = self.tasks.iter_mut().find(|task| task.id == hold.id) {
                     task.done = true;
