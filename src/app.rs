@@ -5,6 +5,8 @@ use crate::{
 };
 #[path = "panels.rs"]
 mod panels;
+#[path = "quick_fade.rs"]
+mod quick_fade;
 #[path = "task_row.rs"]
 mod task_row;
 use imgui::{Condition, Ui};
@@ -39,14 +41,13 @@ struct Task {
 #[derive(Debug, PartialEq)]
 pub enum WindowAction {
     Drag,
+    Resize,
     Copy(usize),
-    Undock,
     QuickAdd,
     DismissQuick,
     Settings,
     CancelSettings,
     SaveSettings,
-    SetPinned(bool),
     Added,
     Minimize,
     Close,
@@ -69,8 +70,8 @@ pub struct TodoApp {
     window_action: Option<WindowAction>,
     settings_open: bool,
     settings_progress: f32,
-    pinned: bool,
-    quick: bool,
+    docking_enabled: bool,
+    quick: quick_fade::QuickFade,
     retry_quick: bool,
     editor_session: usize,
     scroll_to_latest: bool,
@@ -121,8 +122,8 @@ impl TodoApp {
             window_action: None,
             settings_open: false,
             settings_progress: 0.0,
-            pinned: true,
-            quick: false,
+            docking_enabled: true,
+            quick: Default::default(),
             retry_quick: false,
             editor_session: 0,
             scroll_to_latest: false,
@@ -210,8 +211,8 @@ impl TodoApp {
         self.settings.language
     }
 
-    pub fn pinned(&self) -> bool {
-        self.pinned
+    pub fn docking_enabled(&self) -> bool {
+        self.docking_enabled
     }
 
     pub fn settings_active(&self) -> bool {
@@ -317,17 +318,25 @@ impl TodoApp {
     }
 
     pub fn quick_open(&self) -> bool {
-        self.quick
+        self.quick.open
+    }
+
+    pub fn quick_visible(&self) -> bool {
+        self.quick.visible()
+    }
+
+    pub fn finish_quick_close(&mut self, now: Instant) -> bool {
+        self.quick.finish_close(now)
     }
 
     pub fn set_quick(&mut self, open: bool) {
         if open && self.settings_active() {
             return;
         }
-        if self.quick != open {
+        if self.quick.open != open {
             // Don't reuse an editor buffer from a previous session.
             self.editor_session = self.editor_session.wrapping_add(1);
-            self.quick = open;
+            self.quick.set(open, Instant::now());
             self.retry_quick = false;
         }
         if open {
@@ -381,7 +390,7 @@ impl TodoApp {
         self.list_window(ui, false, Instant::now());
     }
 
-    fn list_window(&mut self, ui: &Ui, compact: bool, now: Instant) {
+    fn list_window(&mut self, ui: &Ui, docked: bool, now: Instant) {
         let (settings, opacity) = self.advance_settings(ui.io().delta_time);
         let mut copied = false;
         ui.window("##list")
@@ -390,7 +399,7 @@ impl TodoApp {
             .no_decoration()
             .movable(false)
             .build(|| {
-                self.heading(ui, compact);
+                self.heading(ui);
                 if self.settings_active() && ui.io().mouse_pos[1] < ui.cursor_pos()[1] {
                     self.drag_background(ui);
                 }
@@ -405,6 +414,11 @@ impl TodoApp {
                     copied = self.draw_list(ui, now);
                 }
             });
+        if !docked && panels::resize_grip(ui) {
+            self.cancel_task_press();
+            self.window_action = Some(WindowAction::Resize);
+            return;
+        }
         if !self.settings_active() {
             if !copied {
                 self.drag_background(ui);
@@ -509,7 +523,7 @@ impl TodoApp {
     fn task_pointer(&mut self, ui: &Ui, hovered: Option<usize>, now: Instant) -> bool {
         use imgui::MouseButton::Left;
         if self.settings_active()
-            || self.quick
+            || self.quick_open()
             || ui.io().app_focus_lost
             || ui.io().mouse_wheel != 0.0
             || ui.is_mouse_dragging_with_threshold(Left, 4.0)

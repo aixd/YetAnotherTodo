@@ -1,6 +1,7 @@
 use crate::{fonts, ime::InputMethod};
 use glium::{
-    Display, Program, Surface,
+    Blend, Display, DrawParameters, Program, Surface,
+    draw_parameters::{BlendingFunction, LinearBlendingFactor},
     glutin::{
         config::{ConfigTemplateBuilder, GlConfig},
         context::ContextAttributesBuilder,
@@ -181,12 +182,38 @@ pub fn style(context: &mut Context) {
     s.colors[CheckMark as usize] = [0.16, 0.38, 0.92, 1.0];
 }
 
+pub enum View {
+    List,
+    Quick { opacity: f32, closing: bool },
+}
+
+// Multiply the already composed, premultiplied frame once. This keeps the
+// glass, rim, input, IME text and custom arrow in sync without fading twice.
+fn fade_blend(opacity: f32, transparent: bool) -> Blend {
+    let multiply = BlendingFunction::Addition {
+        // Opaque visuals can fade the contents into the glass but cannot
+        // reveal the desktop through the native window.
+        source: if transparent {
+            LinearBlendingFactor::Zero
+        } else {
+            LinearBlendingFactor::OneMinusConstantAlpha
+        },
+        destination: LinearBlendingFactor::ConstantAlpha,
+    };
+    Blend {
+        color: multiply,
+        alpha: multiply,
+        constant_value: (0.0, 0.0, 0.0, opacity),
+    }
+}
+
 pub struct Glass {
     context: Option<SuspendedContext>,
     platform: WinitPlatform,
     cursor: Option<CursorIcon>,
     pub ime: InputMethod,
     renderer: Renderer,
+    last_entry: imgui::OwnedDrawData,
     shader: Program,
     display: Display<WindowSurface>,
     transparent: bool,
@@ -232,6 +259,7 @@ impl Glass {
             cursor: Some(CursorIcon::Default),
             ime,
             renderer,
+            last_entry: Default::default(),
             shader,
             display,
             transparent,
@@ -281,7 +309,12 @@ impl Glass {
         self.context = Some(ctx.suspend());
     }
 
-    pub fn draw(&mut self, quick: bool, paint: impl FnOnce(&imgui::Ui)) -> Result<()> {
+    pub fn hide_popup(&mut self) {
+        self.window.set_visible(false);
+        self.last_entry = Default::default();
+    }
+
+    pub fn draw(&mut self, paint: impl FnOnce(&imgui::Ui) -> View) -> Result<()> {
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return Ok(());
@@ -293,8 +326,12 @@ impl Glass {
         self.platform.prepare_frame(ctx.io_mut(), &self.window)?;
         self.ime.begin_frame();
         let ui = ctx.frame();
-        paint(ui);
-        self.ime.draw_preedit(ui);
+        let view = paint(ui);
+        let quick = matches!(view, View::Quick { .. });
+        let closing = matches!(view, View::Quick { closing: true, .. });
+        if !closing {
+            self.ime.draw_preedit(ui);
+        }
         let cursor = ui
             .mouse_cursor()
             .filter(|_| !ui.io().mouse_draw_cursor)
@@ -309,21 +346,47 @@ impl Glass {
         let mut frame = self.display.draw();
         let drawn = (|| -> Result<()> {
             let (w, h) = frame.get_dimensions();
+            let uniforms = uniform! {
+                size: [w as f32, h as f32],
+                scale: self.window.scale_factor() as f32,
+                rounding: if self.transparent { CORNER_RADIUS } else { 0.0 },
+                opacity: if !self.transparent { 1.0f32 } else if quick { 0.78 } else { 0.87 },
+                quick: quick,
+                nativeClip: cfg!(target_os = "windows"),
+            };
             frame.draw(
                 EmptyVertexAttributes { len: 3 },
                 NoIndices(PrimitiveType::TrianglesList),
                 &self.shader,
-                &uniform! {
-                    size: [w as f32, h as f32],
-                    scale: self.window.scale_factor() as f32,
-                    rounding: if self.transparent { CORNER_RADIUS } else { 0.0 },
-                    opacity: if !self.transparent { 1.0f32 } else if quick { 0.78 } else { 0.87 },
-                    quick: quick,
-                    nativeClip: cfg!(target_os = "windows"),
-                },
+                &uniforms,
                 &Default::default(),
             )?;
-            self.renderer.render(&mut frame, ctx.render())?;
+            let data = ctx.render();
+            if closing {
+                // Drain input events without editing or submitting another task.
+                if let Some(saved) = self.last_entry.draw_data() {
+                    self.renderer.render(&mut frame, saved)?;
+                }
+            } else {
+                if quick {
+                    self.last_entry = data.into();
+                }
+                self.renderer.render(&mut frame, data)?;
+            }
+            if let View::Quick { opacity, .. } = view
+                && opacity < 1.0
+            {
+                frame.draw(
+                    EmptyVertexAttributes { len: 3 },
+                    NoIndices(PrimitiveType::TrianglesList),
+                    &self.shader,
+                    &uniforms,
+                    &DrawParameters {
+                        blend: fade_blend(opacity, self.transparent),
+                        ..Default::default()
+                    },
+                )?;
+            }
             Ok(())
         })();
         self.ime.update_window(&self.window, ctx.io());

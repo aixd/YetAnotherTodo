@@ -20,6 +20,28 @@ agents to commit each completed, verified change locally without a reminder.
 - Keep builds portable between users' machines. Chinese support must not rely
   on the build machine's installed fonts or temporary dependency changes.
 
+## AddTask fade, resize arc and docking magnet
+
+- Keep the main window always on top. Replace the pin beside the gear with
+  a magnet and remove the separate Undock button. Start with docking enabled
+  each session. Turning it off restores a docked panel to its pre-dock size
+  at the center of the work area. Dragging away leaves docking enabled.
+- Show the resize arc on the undocked list and Settings. Track physical
+  pointer movement from the original client size and enforce the existing
+  360 × 360 logical minimum. Use native resizing when desktop coordinates
+  are unavailable. Resizing cancels task gestures and cannot trigger docking.
+- Fade AddTask in over 160 ms and out over 120 ms. Reverse from the current
+  opacity on quick reopening. Stop editing immediately on dismissal and
+  replay the last frame so double Enter cannot flash the empty hint.
+  Fade the composed glass and contents together. Opaque visuals fade the
+  contents into the glass. Preserve the original dimensions and type.
+- All 85 Linux tests passed in debug and release. Formatting, strict Clippy
+  for Linux and Windows GNU, both release builds and Windows x64 test
+  compilation passed. Rust 1.101 also passed Linux Clippy and release tests.
+  Checked the Windows GUI subsystem and DLL imports. Reviewed offscreen
+  ImGui previews with simulated glass in `target/magnet-preview-data/`.
+  Native OpenGL compositing, stacking and desktop dragging remain unverified.
+
 ## Half-width AddTask, stepped hold slider and full-size dock
 
 - Label the control “长按删除” or “Hold to delete”. Keep the ms suffix by the

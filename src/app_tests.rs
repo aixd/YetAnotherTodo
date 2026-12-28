@@ -350,10 +350,10 @@ fn clip_rects(frame: &imgui::DrawData) -> impl Iterator<Item = [f32; 4]> {
 }
 
 // Drive real controls and sample both mouse down (drag) and release (click).
-fn click(
+fn click<T>(
     context: &mut imgui::Context,
     app: &mut TodoApp,
-    draw: fn(&mut TodoApp, &imgui::Ui),
+    draw: fn(&mut TodoApp, &imgui::Ui) -> T,
     size: [f32; 2],
     pos: [f32; 2],
 ) -> [Option<WindowAction>; 2] {
@@ -390,7 +390,7 @@ fn toolbar_buttons_activate_on_release_and_removed_controls_allow_dragging() {
         assert!(!app.tasks[0].done);
         assert_eq!(
             click(context, &mut app, TodoApp::draw_panel, PANEL, [325.0, 37.0]),
-            [None, Some(Undock)]
+            [Some(Drag), None]
         );
     });
 }
@@ -448,17 +448,22 @@ fn settings_replaces_both_list_layouts_and_keeps_actions_above_the_bottom_edge()
                 (39.0, WindowAction::Minimize),
                 (83.0, WindowAction::Close),
                 (127.0, WindowAction::CancelSettings),
-                (171.0, WindowAction::SetPinned(!app.pinned())),
             ] {
                 assert_eq!(
                     click(ctx, &mut app, draw, size, [x, 37.0]),
                     [None, Some(action)]
                 );
             }
+            let enabled = app.docking_enabled();
+            assert_eq!(
+                click(ctx, &mut app, draw, size, [171.0, 37.0]),
+                [None, None]
+            );
+            assert_ne!(app.docking_enabled(), enabled);
             if docked {
                 assert_eq!(
                     click(ctx, &mut app, draw, size, [size[0] - 55.0, 37.0]),
-                    [None, Some(WindowAction::Undock)]
+                    [Some(WindowAction::Drag), None]
                 );
             }
             // Force extra error text above the footer at the smallest size.
@@ -481,22 +486,56 @@ fn settings_replaces_both_list_layouts_and_keeps_actions_above_the_bottom_edge()
 }
 
 #[test]
-fn pin_defaults_on_and_toggles_across_main_and_docked_layouts() {
+fn magnet_defaults_on_and_toggles_across_main_and_docked_layouts() {
     with_ui(|ctx| {
         let dir = TestDirectory::new();
         let mut app = app_with_tasks(&dir, &[]);
-        assert!(app.pinned());
+        assert!(app.docking_enabled());
         let pos = [171.0, 37.0];
         assert_eq!(
-            click(ctx, &mut app, TodoApp::draw, LIST, pos),
-            [None, Some(WindowAction::SetPinned(false))]
-        );
-        assert!(!app.pinned());
-        assert_eq!(
             click(ctx, &mut app, TodoApp::draw_panel, PANEL, pos),
-            [None, Some(WindowAction::SetPinned(true))]
+            [None, None]
         );
-        assert!(app.pinned());
+        assert!(!app.docking_enabled());
+        assert_eq!(
+            click(ctx, &mut app, TodoApp::draw, LIST, [260.0, 120.0]),
+            [Some(WindowAction::Drag), None]
+        );
+        assert_eq!(click(ctx, &mut app, TodoApp::draw, LIST, pos), [None, None]);
+        assert!(app.docking_enabled());
+        assert!(!dir.task_path().with_file_name("settings.json").exists());
+    });
+}
+
+#[test]
+fn resize_arc_owns_the_corner_in_the_list_and_settings_at_each_window_size() {
+    with_ui(|ctx| {
+        let dir = TestDirectory::new();
+        let mut app = app_with_tasks(&dir, &["Keep me"]);
+        for settings in [false, true] {
+            app.set_settings_open(settings);
+            draw_frames(&mut app, ctx, 16);
+            for size in [LIST, [360.0, 360.0], [690.0, 710.0]] {
+                let [w, h] = size;
+                let point = [w - 12.0, h - 12.0];
+                assert_eq!(
+                    click(ctx, &mut app, TodoApp::draw, size, point),
+                    [Some(WindowAction::Resize), None]
+                );
+                let ui = ctx.frame();
+                app.draw(ui);
+                assert_eq!(ui.mouse_cursor(), Some(imgui::MouseCursor::ResizeNWSE));
+                ctx.render();
+                assert!(app.hold.is_none());
+                let outside = click(ctx, &mut app, TodoApp::draw, size, [w - 42.0, h - 42.0]);
+                if settings {
+                    assert_eq!(outside, [None, Some(WindowAction::SaveSettings)]);
+                } else {
+                    assert_eq!(outside, [Some(WindowAction::Drag), None]);
+                }
+            }
+        }
+        assert!(!app.tasks[0].done);
     });
 }
 
@@ -898,6 +937,42 @@ fn quick_entry_enlarges_type_while_fitting_three_lines_before_the_arrow() {
                 app.set_quick(false);
             }
         }
+    });
+}
+
+#[test]
+fn double_enter_freezes_the_last_entry_and_ignores_typing_until_reopened() {
+    use crate::glass::View;
+    with_ui(|ctx| {
+        let dir = TestDirectory::new();
+        let mut app = app_with_tasks(&dir, &[]);
+        ctx.io_mut().display_size = [960.0, 76.0];
+        app.set_quick(true);
+        draw_frames(&mut app, ctx, 3);
+        type_text(&mut app, ctx, "买花");
+        press_key(&mut app, ctx, imgui::Key::Enter);
+
+        ctx.io_mut().add_key_event(imgui::Key::Enter, true);
+        let submitted = app.draw_quick(ctx.frame());
+        ctx.render();
+        assert!(matches!(submitted, View::Quick { closing: true, .. }));
+        assert_eq!(app.take_window_action(), Some(WindowAction::Added));
+        assert_eq!(app.tasks[0].title, "买花");
+        app.set_quick(false);
+        ctx.io_mut().add_key_event(imgui::Key::Enter, false);
+        ctx.io_mut().add_input_character('x');
+        for _ in 0..3 {
+            let closing = app.draw_quick(ctx.frame());
+            assert!(matches!(closing, View::Quick { closing: true, .. }));
+            assert_eq!(ctx.render().total_vtx_count, 0);
+        }
+        assert!(app.take_window_action().is_none());
+        app.set_quick(true);
+        draw_frames(&mut app, ctx, 3);
+        assert!(app.draft.is_empty());
+        type_text(&mut app, ctx, "读书");
+        assert_eq!(app.draft, "读书");
+        assert_eq!(app.tasks.len(), 1);
     });
 }
 
@@ -1503,8 +1578,9 @@ fn toolbar_stays_clickable_during_the_fade_but_tasks_do_not() {
         assert!(!app.tasks[0].done);
         assert_eq!(
             click(ctx, &mut app, TodoApp::draw, LIST, [171.0, 37.0]),
-            [None, Some(WindowAction::SetPinned(false))]
+            [None, None]
         );
+        assert!(!app.docking_enabled());
         assert_eq!(
             click(ctx, &mut app, TodoApp::draw, LIST, [370.0, 37.0]),
             [Some(WindowAction::Drag), None]

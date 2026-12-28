@@ -13,7 +13,7 @@ mod shortcut;
 mod task_input;
 
 use app::{TodoApp, WindowAction};
-use glass::Glass;
+use glass::{Glass, View};
 use glium::winit::{
     self,
     dpi::LogicalSize,
@@ -85,24 +85,11 @@ fn open_quick(app: &mut TodoApp, window: &Window, list: &Window) {
     }
 }
 
-fn dismiss(app: &mut TodoApp, window: &Window) {
-    app.set_quick(false);
-    window.set_visible(false);
-}
-
 fn closing(event: &WindowEvent, popup: &Glass) -> bool {
     matches!(event, WindowEvent::CloseRequested)
         || matches!(event, WindowEvent::KeyboardInput { event: key, .. }
             if key.logical_key == Key::Named(NamedKey::Escape)
                 && key.state.is_pressed() && !popup.ime.composing())
-}
-
-fn window_level(pinned: bool) -> WindowLevel {
-    if pinned {
-        WindowLevel::AlwaysOnTop
-    } else {
-        WindowLevel::Normal
-    }
 }
 
 fn apply_shortcut(
@@ -116,11 +103,11 @@ fn apply_shortcut(
     }
 }
 
-fn window_attributes(language: Language, pinned: bool) -> winit::window::WindowAttributes {
+fn window_attributes(language: Language) -> winit::window::WindowAttributes {
     winit::window::Window::default_attributes()
         .with_title(language.text(Text::List))
         .with_inner_size(LIST_SIZE)
-        .with_window_level(window_level(pinned))
+        .with_window_level(WindowLevel::AlwaysOnTop)
         .with_visible(false)
         .with_decorations(!cfg!(target_os = "windows"))
 }
@@ -152,7 +139,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut shortcuts = shortcut::Shortcuts::new();
     app.restore_shortcut(|text| apply_shortcut(&mut shortcuts, text));
     let language = app.language();
-    let mut list = Glass::new(&event_loop, window_attributes(language, app.pinned()), 1.0)?;
+    let mut list = Glass::new(&event_loop, window_attributes(language), 1.0)?;
     list.window
         .set_min_inner_size(Some(floating::MIN_LIST_SIZE));
     let mut quick = Glass::new(
@@ -181,7 +168,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             Event::AboutToWait => {
                 if now >= next_frame {
                     app.tick(now);
-                    floating.tick(&list.window, now, app.settings_active());
+                    floating.tick(
+                        &list.window,
+                        now,
+                        app.settings_active(),
+                        app.docking_enabled(),
+                    );
                     let idle_tab = floating
                         .dock
                         .as_ref()
@@ -189,10 +181,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                     if !idle_tab || app.settings_active() {
                         list.window.request_redraw();
                     }
-                    if app.quick_open() {
+                    if app.finish_quick_close(now) {
+                        quick.hide_popup();
+                        recenter_quick = false;
+                    } else if app.quick_visible() {
                         quick.window.request_redraw();
                     }
-                    let delay = if idle_tab && !app.quick_open() && !app.settings_active() {
+                    let delay = if idle_tab && !app.quick_visible() && !app.settings_active() {
                         250
                     } else {
                         16
@@ -208,11 +203,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let is_quick = *window_id == quick.window.id();
                 if is_quick {
                     if app.quick_open() && closing(e, &quick) {
-                        dismiss(&mut app, &quick.window);
+                        app.set_quick(false);
                         return;
                     }
                     quick.handle(&event);
-                    if !app.quick_open() {
+                    if !app.quick_visible() {
                         return;
                     }
                     match e {
@@ -227,7 +222,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                             center_popup(&quick.window, &list.window);
                         }
                         WindowEvent::Focused(false) => {
-                            dismiss(&mut app, &quick.window);
+                            app.set_quick(false);
                             return;
                         }
                         WindowEvent::Ime(_) => app.reset_task_submission(),
@@ -243,6 +238,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     if matches!(
                         e,
                         WindowEvent::Moved(_)
+                            | WindowEvent::Resized(_)
                             | WindowEvent::Focused(false)
                             | WindowEvent::CursorLeft { .. }
                             | WindowEvent::MouseWheel { .. }
@@ -268,20 +264,23 @@ fn main() -> Result<(), Box<dyn Error>> {
                     return;
                 }
                 let result = if is_quick {
-                    quick.draw(true, |ui| app.draw_quick(ui))
+                    quick.draw(|ui| app.draw_quick(ui))
                 } else {
-                    list.draw(false, |ui| match &floating.dock {
-                        None => app.draw(ui),
-                        Some(dock) => {
-                            let alpha = dock.list_alpha(now);
-                            if alpha > 0.0 {
-                                let _fade = ui.push_style_var(imgui::StyleVar::Alpha(alpha));
-                                app.draw_panel(ui);
-                            }
-                            if alpha < 1.0 {
-                                app.draw_handle(ui, 1.0 - alpha);
+                    list.draw(|ui| {
+                        match &floating.dock {
+                            None => app.draw(ui),
+                            Some(dock) => {
+                                let alpha = dock.list_alpha(now);
+                                if alpha > 0.0 {
+                                    let _fade = ui.push_style_var(imgui::StyleVar::Alpha(alpha));
+                                    app.draw_panel(ui);
+                                }
+                                if alpha < 1.0 {
+                                    app.draw_handle(ui, 1.0 - alpha);
+                                }
                             }
                         }
+                        View::List
                     })
                 };
                 if let Err(error) = result {
@@ -291,18 +290,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
                 match app.take_window_action() {
                     Some(WindowAction::Drag) => floating.start_drag(&list.window),
+                    Some(WindowAction::Resize) => floating.start_resize(&list.window),
                     Some(WindowAction::Copy(id)) => {
                         app.copy_task(id, now, |text| clipboard.write(text));
                     }
-                    Some(WindowAction::DismissQuick) => dismiss(&mut app, &quick.window),
-                    Some(WindowAction::Undock) => floating.undock(&list.window),
+                    Some(WindowAction::DismissQuick) => app.set_quick(false),
                     Some(WindowAction::QuickAdd) => {
                         open_quick(&mut app, &quick.window, &list.window)
                     }
                     Some(WindowAction::Settings) => {
-                        if app.quick_open() {
-                            quick.window.set_visible(false);
-                        }
                         floating.pause();
                         app.set_settings_open(true);
                     }
@@ -312,11 +308,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                         list.window.set_title(app.language().text(Text::List));
                         quick.window.set_title(app.language().text(Text::AddTask));
                     }
-                    Some(WindowAction::SetPinned(pinned)) => {
-                        list.window.set_window_level(window_level(pinned))
-                    }
                     Some(WindowAction::Added) => {
-                        dismiss(&mut app, &quick.window);
+                        app.set_quick(false);
                         if let Some(dock) = &mut floating.dock {
                             dock.reveal_added(now);
                         }
@@ -341,21 +334,21 @@ mod tests {
 
     #[test]
     fn only_windows_disables_native_window_decorations() {
-        let attributes = window_attributes(Language::Chinese, true);
+        let attributes = window_attributes(Language::Chinese);
         assert_eq!(attributes.decorations, !cfg!(target_os = "windows"));
         assert_eq!(attributes.title, "待办事项");
-        assert_eq!(window_attributes(Language::English, false).title, "Tasks");
+        assert_eq!(window_attributes(Language::English).title, "Tasks");
     }
 
     #[test]
-    fn pin_controls_the_main_window_level() {
+    fn both_windows_always_stay_on_top() {
         assert_eq!(
-            window_attributes(Language::Chinese, true).window_level,
+            window_attributes(Language::Chinese).window_level,
             WindowLevel::AlwaysOnTop
         );
         assert_eq!(
-            window_attributes(Language::Chinese, false).window_level,
-            WindowLevel::Normal
+            popup_attributes("Add task").window_level,
+            WindowLevel::AlwaysOnTop
         );
     }
 

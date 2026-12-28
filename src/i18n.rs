@@ -13,7 +13,6 @@ pub enum Language {
 pub enum Text {
     List,
     AddTask,
-    Undock,
     Placeholder,
     RetryEntry,
     LanguageLabel,
@@ -41,7 +40,6 @@ impl Language {
         let (zh, en) = match key {
             List => ("待办事项", "Tasks"),
             AddTask => ("添加任务", "Add task"),
-            Undock => ("取消吸附", "Undock"),
             Placeholder => ("连续按两次回车添加任务", "Press Enter twice to add a task"),
             RetryEntry => (
                 "保存失败，点击箭头重试",

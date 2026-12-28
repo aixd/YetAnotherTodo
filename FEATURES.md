@@ -17,13 +17,15 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Switch to Settings inside the list with a fade | Implemented, replaces the separate Settings window |
 | Keep all toolbar buttons in place and highlight the gear with no Settings heading | Implemented in both layouts |
 | Translucent red cancel and green save buttons below the form | Implemented and tested |
-| Start on top and toggle the pin to the right of Settings | Implemented, native stacking check pending |
+| Keep the list always on top and replace the pin and Undock controls with a magnet | Implemented and tested in the list, floating panel and Settings |
+| Resize the main window by dragging a small arc at the bottom right | Implemented for the undocked list and Settings with a DPI-aware minimum |
 | Remove the dark outer stroke | Shader and Windows frame updated, native visual check pending |
 | Remove the faint highlight around the main window | Removed from both list layouts and Settings. Quick entry retains its highlight. |
 | Match the expanded dock to the undocked list size | Uses the pre-dock client size, capped at the work area |
 | Retract the floating list sooner and faster on pointer leave | Implemented and tested |
 | Drag the list from any non-interactive area | Implemented, native dragging check pending |
 | Minimal Quick add with a right-arrow submit button | Implemented |
+| Fade AddTask in and out | Implemented with reversible timing and input blocked on dismissal |
 | Enlarge only the AddTask text and hint, preserving the original glass and dimensions | Implemented with multiline fitting |
 | Configurable global shortcut for centered glass quick entry | Implemented; native desktop checks pending |
 | Floating list with animated edge docking and hover expansion | Implemented; native desktop checks pending |
@@ -45,7 +47,7 @@ Follow the [agent handoff and delivery SOP](SOP.md) for each change.
 | Add a light separator between adjacent tasks | Implemented in both lists |
 | Persistent Simplified Chinese and English language choice | Implemented, including migration and rollback on save errors |
 | Remove hover tips and use the clickable hand cursor | Implemented and tested in ImGui and the cursor mapper |
-| Expand regression tests for the revised UI and settings | 80 passed on Linux, Windows test build passed |
+| Expand regression tests for the revised UI and settings | 85 passed on Linux, Windows test build passed |
 
 ## Existing demo behavior
 
@@ -67,8 +69,10 @@ checks of the revised frame and controls are pending.
 - Allow dragging from the entire list surface, including task text and empty
   space. Keep editing, scrolling and buttons interactive.
 - Show only the editor, its placeholder and a right-arrow submit icon in Quick add.
-- Keep minimize, exit, settings and pin at the top left. Use a pointing hand
+- Keep minimize, exit, settings and magnet at the top left. Use a pointing hand
   on buttons and tasks. Hovering must never create a tooltip window.
+- Show a resize cursor and highlight the lower-right arc on hover. Keep
+  resizing separate from moving the window, holding a task and saving Settings.
 - Allow dragging from the space vacated by the previous input and shortcut controls.
 - Prevent Windows from painting a rectangular backdrop or shadow behind the
   rounded shader. Remove the dark edge tint and native border painting.
@@ -81,6 +85,8 @@ checks of the revised frame and controls are pending.
   “连续按两次回车添加任务” in Chinese and “Press Enter twice to add a task” in English.
 - Preserve the transparent field and arrow position. Enlarge the type for
   one or two lines and fit three visible lines before scrolling.
+- Fade the entire bar in over 160 ms and out over 120 ms. Accept input as
+  soon as it opens. Reopening during dismissal reverses the animation.
 - Keep Chinese input and multiline editing. Double Enter or the right arrow
   saves and dismisses. Escape and focus loss keep the draft. Failed saves
   offer a retry without duplicating the task.
@@ -88,9 +94,10 @@ checks of the revised frame and controls are pending.
   shrink the list into a small tab. Hover to restore the previous size over
   280 ms, fitting the panel within the work area. On pointer
   leave, wait 120 ms and retract over 160 ms. Returning during the wait
-  cancels retraction. Use **Undock** or drag away to restore the full window.
-- Start pinned and toggle the window level using the pin. Keep the selection
-  through docking, undocking and page changes for the current session.
+  cancels retraction. Drag the panel away to restore the full window.
+- Keep the list always on top. Enable docking at launch and highlight the
+  magnet in blue. Turning it off prevents snapping and restores a docked
+  window to its previous size at the center of the display.
 - Preserve copying, deletion and scrolling in the floating list. Briefly reveal
   new tasks after quick entry. Preserve the saved task format.
 - Native blur depends on the compositor. Native Wayland does not provide

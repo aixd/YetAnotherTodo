@@ -8,12 +8,13 @@ A small native desktop app for Windows, macOS, and Linux, built with Rust and
 [`imgui`](https://github.com/imgui-rs/imgui-rs), the Dear ImGui Rust bindings.
 Winit creates the window, and Glium renders the interface with OpenGL.
 On Windows, the app uses a custom glass frame without a native title bar
-or separate console. The upper-left icons minimize (−), quit (×), switch
-to Settings (gear) and toggle always-on-top (pin), in that order. The list
-starts pinned each time you launch the app. A blue pin means it stays on top.
-Docking and undocking preserve your choice for the session.
-Drag the background or task text to move the list. Buttons and scrollbars
-retain their normal mouse behavior.
+or separate console. The list always stays on top. The upper-left icons
+minimize (−), quit (×), switch to Settings (gear) and toggle edge docking
+(magnet), in that order. A blue magnet means docking is enabled.
+
+Drag the background or task text to move the list. When undocked, drag the
+small arc in the lower-right corner to resize the window, including while
+editing Settings. The minimum size is 360 × 360 logical pixels.
 
 - Press **Ctrl+N** in the list (**Cmd+N** also works on macOS) to add a task.
 - Press **Enter** once in a blank editor to close it. With text, use **Enter**
@@ -96,7 +97,8 @@ available width and is 76 logical pixels tall. On narrow displays, it keeps
 at least 360 logical pixels of width when space permits. The transparent
 editor uses larger text for the hint and the first two lines. At three lines,
 the text scales down to fit. Longer tasks scroll inside the same glass bar.
-Press Enter twice or click the right arrow to save and dismiss.
+The bar fades in over 160 ms. You can type immediately. Press Enter twice
+or click the right arrow to save. The bar fades out over 120 ms.
 Escape or clicking away hides the editor and keeps the draft for this session.
 If saving fails, the placeholder prompts you to click the arrow to retry.
 
@@ -117,7 +119,8 @@ activation are not supported by the current backend.
 
 ## Floating task list
 
-Drag the task list to within 24 logical pixels of any edge of the display's
+Docking starts enabled each time you launch the app. With the magnet on,
+drag the task list to within 24 logical pixels of any edge of the display's
 work area and release. The list shrinks into a small floating tab. Move the
 pointer over the tab to expand the list to its size before docking, limited
 by the available work area. Copy or hold to delete tasks, or
@@ -126,9 +129,10 @@ updated list. When the pointer leaves, the panel waits 120 ms and slides
 back in 160 ms. Returning during the delay keeps it open. The panel stays
 expanded while you edit settings.
 
-Click **Undock** to restore the full window or drag the panel background
-back into the desktop. Docking lasts for the current session. On Linux, use
-X11 for positioning and edge docking. Native Wayland controls window placement.
+Drag the expanded panel away from the edge to undock it and keep docking
+enabled. To disable docking, click the **magnet**. A docked panel returns to
+the center of the display at its previous size. On Linux, use X11 for
+positioning and edge docking. Native Wayland controls window placement.
 
 ## Run
 
@@ -187,7 +191,7 @@ the executable to Windows without installing MinGW there.
 cargo test --locked
 ```
 
-The 80 Linux tests use temporary directories and do not touch your saved tasks or
+The 85 Linux tests use temporary directories and do not touch your saved tasks or
 register desktop shortcuts. They cover task and settings persistence, invalid
 data, filesystem failures, shortcut validation, safe rebinding and disabling,
 and typing into the real ImGui input after requesting focus without a desktop
@@ -202,8 +206,8 @@ Multiline tests cover double Enter, held keys, pasted blank lines, caret/selecti
 changes, focus resets, Unicode content, and real ImGui entry and persistence.
 Window configuration tests check the platform-specific native decoration setting.
 Quick entry tests cover text sizing, blank Enter, draft handoff, focus, arrow
-submission and save retries.
-Headless checks exercise the fixed toolbar, pinning, fades, cursor changes, Ctrl+N,
+submission, save retries, input during dismissal and reopening mid-fade.
+Headless checks exercise the magnet, resize arc, cursor changes, Ctrl+N,
 language preview, cancellation, failed preference writes and gestures on
 multiline and wrapped rows. Geometry tests cover the
 rounded outline from 100% to 200% scaling and popup placement on small,

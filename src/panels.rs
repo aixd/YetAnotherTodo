@@ -1,5 +1,5 @@
 use super::{TodoApp, WindowAction};
-use crate::{i18n::Text, settings::HOLD_MS, task_input::VISIBLE_LINES};
+use crate::{glass::View, i18n::Text, settings::HOLD_MS, task_input::VISIBLE_LINES};
 use imgui::{Condition, StyleColor, Ui};
 
 const BLUE: [f32; 4] = [0.13, 0.36, 0.91, 1.0];
@@ -22,7 +22,7 @@ enum Icon {
     Gear(bool),
     Close,
     Minimize,
-    Pin(bool),
+    Magnet(bool),
     Submit,
 }
 
@@ -44,14 +44,16 @@ fn icon_button(ui: &Ui, id: &str, icon: Icon, size: f32) -> bool {
         Icon::Submit if active => [0.08, 0.27, 0.81, 1.0],
         Icon::Submit if hovered => [0.20, 0.45, 0.99, 1.0],
         Icon::Submit => BLUE,
-        Icon::Pin(true) | Icon::Gear(true) => [0.23, 0.48, 0.99, if hovered { 0.39 } else { 0.23 }],
+        Icon::Magnet(true) | Icon::Gear(true) => {
+            [0.23, 0.48, 0.99, if hovered { 0.39 } else { 0.23 }]
+        }
         Icon::Close if hovered => [0.91, 0.21, 0.25, 1.0],
         _ if active => [0.68, 0.82, 1.0, 0.95],
         _ => [1.0, 1.0, 1.0, if hovered { 0.90 } else { 0.48 }],
     };
     let ink = fade(if submit || (hovered && matches!(icon, Icon::Close)) {
         [1.0; 4]
-    } else if matches!(icon, Icon::Pin(true) | Icon::Gear(true)) {
+    } else if matches!(icon, Icon::Magnet(true) | Icon::Gear(true)) {
         [0.04, 0.27, 0.78, 1.0]
     } else {
         INK
@@ -88,29 +90,23 @@ fn icon_button(ui: &Ui, id: &str, icon: Icon, size: f32) -> bool {
             stroke(at(-5.0, 5.0), at(5.0, -5.0));
         }
         Icon::Minimize => stroke(at(-7.0, 0.0), at(7.0, 0.0)),
-        Icon::Pin(pinned) => {
-            let point = |x: f32, y: f32| {
-                if pinned {
-                    at(x, y)
-                } else {
-                    at(0.8 * x - 0.6 * y, 0.6 * x + 0.8 * y)
+        Icon::Magnet(_) => {
+            // Outline the horseshoe and mark both poles.
+            for radius in [8.0, 3.5] {
+                let arc = (0..=24).map(|i| {
+                    let angle = i as f32 * std::f32::consts::PI / 24.0;
+                    at(radius * angle.cos(), 0.5 + radius * angle.sin())
+                });
+                draw.add_polyline(arc.collect(), ink).thickness(1.8).build();
+                for x in [-radius, radius] {
+                    stroke(at(x, -8.0), at(x, 0.5));
                 }
-            };
-            stroke(point(-5.5, -8.0), point(5.5, -8.0));
-            draw.add_polyline(
-                vec![
-                    point(-3.7, -8.0),
-                    point(-3.7, -1.0),
-                    point(-6.7, 2.5),
-                    point(6.7, 2.5),
-                    point(3.7, -1.0),
-                    point(3.7, -8.0),
-                ],
-                ink,
-            )
-            .thickness(1.9)
-            .build();
-            stroke(point(0.0, 2.5), point(0.0, 9.0));
+            }
+            for sign in [-1.0, 1.0] {
+                for y in [-8.0, -4.0] {
+                    stroke(at(sign * 3.5, y), at(sign * 8.0, y));
+                }
+            }
         }
         Icon::Submit => {
             stroke(at(-9.0, 0.0), at(8.0, 0.0));
@@ -123,6 +119,32 @@ fn icon_button(ui: &Ui, id: &str, icon: Icon, size: f32) -> bool {
 }
 
 const ACTION_HEIGHT: f32 = 44.0;
+
+pub(super) fn resize_grip(ui: &Ui) -> bool {
+    let [w, h] = ui.io().display_size;
+    // Stay in the outer padding, clear of the scrollbar and the save button.
+    let [x, y] = ui.io().mouse_pos;
+    let hovered =
+        (w - 22.0..w).contains(&x) && (h - 22.0..h).contains(&y) && !ui.is_any_item_active();
+    if hovered {
+        ui.set_mouse_cursor(Some(imgui::MouseCursor::ResizeNWSE));
+    }
+    let ink = if hovered {
+        BLUE
+    } else {
+        [0.15, 0.28, 0.48, 0.50]
+    };
+    let draw = ui.get_foreground_draw_list();
+    let start = [w - 8.0, h - 21.0];
+    let end = [w - 21.0, h - 8.0];
+    draw.add_bezier_curve(start, [w - 9.0, h - 14.0], [w - 14.0, h - 9.0], end, ink)
+        .thickness(2.5)
+        .build();
+    for point in [start, end] {
+        draw.add_circle(point, 1.25, ink).filled(true).build();
+    }
+    hovered && ui.is_mouse_clicked(imgui::MouseButton::Left)
+}
 
 fn settings_button(ui: &Ui, width: f32, save: bool) -> bool {
     let [x, y] = ui.cursor_screen_pos();
@@ -173,8 +195,7 @@ fn settings_button(ui: &Ui, width: f32, save: bool) -> bool {
 }
 
 impl TodoApp {
-    pub(super) fn heading(&mut self, ui: &Ui, compact: bool) {
-        let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+    pub(super) fn heading(&mut self, ui: &Ui) {
         if icon_button(ui, "##minimize", Icon::Minimize, 34.0) {
             self.window_action = Some(WindowAction::Minimize);
         }
@@ -191,18 +212,8 @@ impl TodoApp {
             });
         }
         ui.same_line();
-        if icon_button(ui, "##pin", Icon::Pin(self.pinned), 34.0) {
-            self.pinned = !self.pinned;
-            self.window_action = Some(WindowAction::SetPinned(self.pinned));
-        }
-        if compact {
-            let label = self.language().text(Text::Undock);
-            let width = ui.calc_text_size(label)[0] + 24.0;
-            ui.same_line_with_pos(right - width);
-            if ui.button_with_size(label, [width, 34.0]) {
-                self.window_action = Some(WindowAction::Undock);
-            }
-            pointer_on_hover(ui);
+        if icon_button(ui, "##magnet", Icon::Magnet(self.docking_enabled), 34.0) {
+            self.docking_enabled = !self.docking_enabled;
         }
     }
 
@@ -330,7 +341,19 @@ impl TodoApp {
             .build();
     }
 
-    pub fn draw_quick(&mut self, ui: &Ui) {
+    pub fn draw_quick(&mut self, ui: &Ui) -> View {
+        if self.quick.open {
+            self.quick_entry(ui);
+        }
+        // Double Enter clears ImGui's editor during this frame. Start replaying
+        // the previous frame before the cleared field can reach the screen.
+        View::Quick {
+            opacity: self.quick.opacity(std::time::Instant::now()),
+            closing: !self.quick.open || self.window_action == Some(WindowAction::Added),
+        }
+    }
+
+    fn quick_entry(&mut self, ui: &Ui) {
         use imgui::StyleVar;
         let [w, h] = ui.io().display_size;
         let base_line = ui.text_line_height();
